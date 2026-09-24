@@ -1,0 +1,222 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Light mode -- design-system/q-fleet-ai/MASTER.md, Global Rules > Color Palette */
+  --color-primary: #0f172a;
+  --color-on-primary: #ffffff;
+  --color-secondary: #334155;
+  --color-on-secondary: #ffffff;
+  --color-accent: #0369a1;
+  --color-on-accent: #ffffff;
+  --color-background: #f8fafc;
+  --color-foreground: #020617;
+  --color-card: #ffffff;
+  --color-card-foreground: #020617;
+  --color-muted: #e8ecf1;
+  --color-muted-foreground: #475569;
+  --color-border: #e2e8f0;
+  --color-destructive: #dc2626;
+  --color-on-destructive: #ffffff;
+  --color-ring: #0f172a;
+
+  /* Theme-invariant brand navy -- deliberately NOT swapped in dark mode
+     (unlike --color-primary, which inverts to a pale slate so it still
+     works as button/surface chrome on a dark page). Full-bleed brand
+     bands -- hero scrim, stat bar, CTA band -- need to stay a decisive
+     dark navy in BOTH themes so white text over them stays legible; using
+     --color-primary there was the actual cause of the "washed out hero"
+     complaint, since dark mode's primary is #e2e8f0 (near-white), not navy. */
+  --color-brand-navy: #0b1220;
+  --color-brand-navy-rgb: 11 18 32;
+
+  /* RGB-triplet twins of the above, consumed by tailwind.config.js color
+     tokens as rgb(var(--x-rgb) / <alpha-value>) so Tailwind's opacity
+     modifiers (e.g. bg-primary/95, text-primary-foreground/80) actually
+     work. A bare hex custom property can't be composited with an alpha
+     modifier -- Tailwind silently falls back to fully transparent, which
+     is a real bug the redesign surfaced (bg-card/95 header, bg-primary/95
+     stat band, bg-accent/10 icon chips, and text-primary-foreground/80 all
+     rendered transparent/invisible before this fix). */
+  --color-primary-rgb: 15 23 42;
+  --color-on-primary-rgb: 255 255 255;
+  --color-secondary-rgb: 51 65 85;
+  --color-on-secondary-rgb: 255 255 255;
+  --color-accent-rgb: 3 105 161;
+  --color-on-accent-rgb: 255 255 255;
+  --color-background-rgb: 248 250 252;
+  --color-foreground-rgb: 2 6 23;
+  --color-card-rgb: 255 255 255;
+  --color-card-foreground-rgb: 2 6 23;
+  --color-muted-rgb: 232 236 241;
+  --color-muted-foreground-rgb: 71 85 105;
+  --color-border-rgb: 226 232 240;
+  --color-destructive-rgb: 220 38 38;
+  --color-on-destructive-rgb: 255 255 255;
+  --color-ring-rgb: 15 23 42;
+
+  --space-xs: 0.25rem;
+  --space-sm: 0.5rem;
+  --space-md: 1rem;
+  --space-lg: 1.5rem;
+  --space-xl: 2rem;
+  --space-2xl: 3rem;
+  --space-3xl: 4rem;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.1);
+  --shadow-xl: 0 20px 25px rgba(0, 0, 0, 0.15);
+
+  color-scheme: light;
+}
+
+/* Dark mode -- derived palette, documented in
+   design-system/q-fleet-ai/MASTER.md under "Dark Mode Palette". Keeps the
+   same navy/blue trust-and-authority character rather than inverting: deep
+   navy background (not pure black), card surface one step lighter than the
+   page for hierarchy, accent shifted to a brighter blue (#38BDF8) because
+   the light-mode accent fails 4.5:1 against white text on dark surfaces. */
+.dark {
+  --color-primary: #e2e8f0;
+  --color-on-primary: #0f172a;
+  --color-secondary: #1e293b;
+  --color-on-secondary: #f1f5f9;
+  --color-accent: #38bdf8;
+  --color-on-accent: #0b1220;
+  --color-background: #0b1220;
+  --color-foreground: #f1f5f9;
+  --color-card: #111a2e;
+  --color-card-foreground: #f1f5f9;
+  --color-muted: #1e293b;
+  --color-muted-foreground: #94a3b8;
+  --color-border: #243044;
+  --color-destructive: #f87171;
+  --color-on-destructive: #1f0a0a;
+  --color-ring: #38bdf8;
+
+  --color-primary-rgb: 226 232 240;
+  --color-on-primary-rgb: 15 23 42;
+  --color-secondary-rgb: 30 41 59;
+  --color-on-secondary-rgb: 241 245 249;
+  --color-accent-rgb: 56 189 248;
+  --color-on-accent-rgb: 11 18 32;
+  --color-background-rgb: 11 18 32;
+  --color-foreground-rgb: 241 245 249;
+  --color-card-rgb: 17 26 46;
+  --color-card-foreground-rgb: 241 245 249;
+  --color-muted-rgb: 30 41 59;
+  --color-muted-foreground-rgb: 148 163 184;
+  --color-border-rgb: 36 48 68;
+  --color-destructive-rgb: 248 113 113;
+  --color-on-destructive-rgb: 31 10 10;
+  --color-ring-rgb: 56 189 248;
+
+  color-scheme: dark;
+}
+
+* {
+  border-color: var(--color-border);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-data {
+  font-family: 'Fira Code', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Scroll-reveal -- design-system/q-fleet-ai/MASTER.md > Motion (subtle,
+   300-400ms, small 8-16px offset). Paired with useScrollReveal.ts. */
+.reveal-init {
+  opacity: 0;
+  transform: translateY(14px);
+}
+
+.reveal-visible {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 380ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* --- Print stylesheet (Report page's "Print / Save as PDF" button) --------
+   No PDF library is added to this project -- window.print() plus this
+   stylesheet is the dependency-free approach (see frontend's README/task
+   notes). Scoped generically (not just to Report) so any page printed later
+   benefits from the same chrome-hiding rules. */
+@media print {
+  /* Hide navigation/chrome: Layout's header/footer, and any element a page
+     explicitly marks as screen-only (buttons, loading spinners that only
+     make sense live). */
+  header,
+  footer,
+  .print-hide {
+    display: none !important;
+  }
+
+  body,
+  #root {
+    background-color: #ffffff !important;
+  }
+
+  /* Print-safe colors: force legible black-on-white text regardless of the
+     active theme (light or dark) so the report reads correctly in
+     black-and-white/grayscale printing -- ParetoChart/OBJECTIVE_META
+     already avoid relying on color alone to convey meaning (labels/units
+     are always shown as text), so this only needs to guarantee contrast,
+     not re-encode any information. */
+  * {
+    color: #000000 !important;
+    box-shadow: none !important;
+  }
+
+  .report-section {
+    background-color: #ffffff !important;
+    border: 1px solid #000000 !important;
+    break-inside: avoid;
+  }
+
+  .report-row,
+  tr {
+    break-inside: avoid;
+  }
+
+  table {
+    border-collapse: collapse;
+  }
+
+  th,
+  td {
+    border-color: #000000 !important;
+  }
+}
