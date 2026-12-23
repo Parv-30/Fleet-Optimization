@@ -44,3 +44,5 @@ Thumbs.db
 # Env
 .env
 .env.local
+
+# Local tooling (not part of the project)
