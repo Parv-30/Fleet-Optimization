@@ -143,11 +143,11 @@ export default function Report() {
       <div className="mx-auto flex max-w-[1400px] flex-col gap-6 px-4 py-8 sm:px-6 sm:py-10">
         <EmptyState />
         <Link
-          to="/voyage-setup"
+          to="/plan"
           className="flex w-fit cursor-pointer items-center gap-2 rounded-lg bg-primary px-5 py-2.5 font-semibold text-primary-foreground shadow-sm transition-all duration-200 hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
         >
           <ArrowLeft size={16} aria-hidden="true" />
-          Go to Voyage Setup
+          Plan a voyage
         </Link>
       </div>
     );
