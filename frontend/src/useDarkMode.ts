@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 const STORAGE_KEY = 'qfleet-theme';
+
+// One shared value, so the sidebar toggle also updates charts and the globe.
+let current: boolean | null = null;
+const listeners = new Set<() => void>();
 
 function getInitialTheme(): boolean {
   try {
@@ -13,24 +17,32 @@ function getInitialTheme(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
+function getSnapshot(): boolean {
+  if (current === null) {
+    current = getInitialTheme();
+    document.documentElement.classList.toggle('dark', current);
+  }
+  return current;
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+function toggle() {
+  current = !getSnapshot();
+  document.documentElement.classList.toggle('dark', current);
+  try {
+    localStorage.setItem(STORAGE_KEY, current ? 'dark' : 'light');
+  } catch {
+    // ignore write failures (private browsing, etc.)
+  }
+  listeners.forEach((listener) => listener());
+}
+
 export function useDarkMode(): [boolean, () => void] {
-  const [isDark, setIsDark] = useState<boolean>(getInitialTheme);
-
-  useEffect(() => {
-    const root = document.documentElement;
-    if (isDark) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    try {
-      localStorage.setItem(STORAGE_KEY, isDark ? 'dark' : 'light');
-    } catch {
-      // ignore write failures (private browsing, etc.)
-    }
-  }, [isDark]);
-
-  const toggle = useCallback(() => setIsDark((prev) => !prev), []);
-
-  return [isDark, toggle];
+  return [useSyncExternalStore(subscribe, getSnapshot), toggle];
 }

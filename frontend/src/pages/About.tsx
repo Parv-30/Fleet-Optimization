@@ -212,7 +212,7 @@ export default function About() {
             See it evaluate a real voyage.
           </h2>
           <Link
-            to="/voyage-setup"
+            to="/plan"
             className="flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg bg-white px-7 py-3.5 text-base font-semibold text-brand-navy shadow-lg shadow-black/10 transition-all duration-200 hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-brand-navy"
           >
             Go to Voyage Setup

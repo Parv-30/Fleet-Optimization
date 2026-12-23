@@ -90,6 +90,23 @@ export const FLEET_CATALOG: FleetVessel[] = [
   { vessel_id: 'GC-STANDARD-01', vessel_type: 'general_cargo', capacity_tonnes: 30000 },
 ];
 
+// Ports of the default route pairs (fleet_catalog.py's _DEFAULT_ROUTE_PAIRS),
+// used to name route ids when a request had no origin and destination.
+export const DEFAULT_ROUTE_PORTS = [
+  'Mumbai',
+  'Rotterdam',
+  'Shanghai',
+  'Los Angeles',
+  'Singapore',
+  'Dubai',
+  'Santos',
+  'Busan',
+  'Vancouver',
+  'New York',
+  'Felixstowe',
+  'Jebel Ali',
+];
+
 // --- /api/ports, /api/routes ------------------------------------------------
 
 export interface Port {
@@ -213,6 +230,7 @@ export interface OptimizationCandidate {
   prediction: PredictionValues | null;
   emission: EmissionValues | null;
   objectives: ObjectiveValues;
+  via?: string | null; // waterways of the route; absent on runs saved earlier
 }
 
 export interface OptimizationResponse {

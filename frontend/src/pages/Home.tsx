@@ -173,14 +173,14 @@ export default function Home() {
             </p>
             <div className="mt-10 flex flex-col gap-3 sm:flex-row">
               <Link
-                to="/voyage-setup"
+                to="/plan"
                 className="flex cursor-pointer items-center justify-center gap-2 rounded-lg bg-accent px-7 py-3.5 text-base font-semibold text-white shadow-lg shadow-black/30 transition-all duration-200 hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-brand-navy"
               >
                 Start a Voyage Optimization
                 <ArrowRight size={18} aria-hidden="true" />
               </Link>
               <Link
-                to="/about"
+                to="/method"
                 className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border-2 border-white/70 px-7 py-3.5 text-base font-semibold text-white transition-all duration-200 hover:bg-white hover:text-brand-navy focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-brand-navy"
               >
                 How it works
@@ -368,7 +368,7 @@ export default function Home() {
             </p>
           </div>
           <Link
-            to="/voyage-setup"
+            to="/plan"
             className="flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg bg-white px-7 py-3.5 text-base font-semibold text-brand-navy shadow-lg shadow-black/10 transition-all duration-200 hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-brand-navy"
           >
             Go to Voyage Setup

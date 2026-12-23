@@ -1,257 +1,124 @@
-import { Anchor, LogOut, Menu, Moon, Sun, X } from 'lucide-react';
-import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { useAuth } from '../hooks/useAuth';
+import { Anchor, BookOpen, ChartScatter, History, Menu, Moon, Navigation, Sun, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useDarkMode } from '../useDarkMode';
 
 const NAV_LINKS = [
-  { to: '/', label: 'Home', end: true },
-  { to: '/voyage-setup', label: 'Voyage Setup', end: false },
-  { to: '/about', label: 'About', end: false },
+  { to: '/plan', label: 'Plan', icon: Navigation },
+  { to: '/results', label: 'Results', icon: ChartScatter },
+  { to: '/history', label: 'History', icon: History },
+  { to: '/method', label: 'Method', icon: BookOpen },
 ];
 
-function navLinkClass({ isActive }: { isActive: boolean }): string {
-  return `cursor-pointer rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-ring ${
-    isActive
-      ? 'bg-muted text-foreground'
-      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-  }`;
+// The sidebar is brand navy in both themes, so its colors do not follow tokens.
+const ITEM =
+  'flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-white';
+const ITEM_IDLE = 'text-white/70 hover:bg-white/10 hover:text-white';
+
+function Brand({ onClick }: { onClick?: () => void }) {
+  return (
+    <Link
+      to="/"
+      onClick={onClick}
+      className="flex items-center gap-2 rounded-lg px-1 text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+    >
+      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10">
+        <Anchor size={16} aria-hidden="true" />
+      </span>
+      <span className="text-sm font-bold tracking-tight">Q-Fleet AI</span>
+    </Link>
+  );
 }
 
-/**
- * DarkModeToggle -- a labelled sliding switch (sun/moon icons + track/thumb),
- * not a bare icon button, per the task's explicit requirement for "a real,
- * clearly-labeled switch/button, not just a tiny icon with no visible
- * state." Reused identically on every page via Layout so the toggle is
- * genuinely present everywhere, not just on one screen.
- */
-function DarkModeToggle({ isDark, onToggle }: { isDark: boolean; onToggle: () => void }) {
+function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
+  const [isDark, toggleDark] = useDarkMode();
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={isDark}
-      onClick={onToggle}
-      aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-      className="group relative flex h-9 w-16 shrink-0 cursor-pointer items-center rounded-full border border-border bg-muted px-1 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
-    >
-      <Sun
-        size={14}
-        aria-hidden="true"
-        className={`absolute left-1.5 transition-opacity duration-200 ${isDark ? 'opacity-40' : 'opacity-100 text-accent'}`}
-      />
-      <Moon
-        size={14}
-        aria-hidden="true"
-        className={`absolute right-1.5 transition-opacity duration-200 ${isDark ? 'opacity-100 text-accent' : 'opacity-40'}`}
-      />
-      <span
-        className={`z-10 flex h-7 w-7 items-center justify-center rounded-full bg-card shadow-md transition-transform duration-200 ease-out ${
-          isDark ? 'translate-x-7' : 'translate-x-0'
-        }`}
-      />
-    </button>
+    <div className="flex min-h-full flex-col gap-6 p-3">
+      <div className="pt-1">
+        <Brand onClick={onNavigate} />
+      </div>
+      <nav aria-label="Primary" className="flex flex-col gap-1">
+        {NAV_LINKS.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            onClick={onNavigate}
+            className={({ isActive }) => `${ITEM} ${isActive ? 'bg-white/15 text-white' : ITEM_IDLE}`}
+          >
+            <Icon size={17} aria-hidden="true" />
+            {label}
+          </NavLink>
+        ))}
+      </nav>
+      <button type="button" role="switch" aria-checked={isDark} onClick={toggleDark} className={`mt-auto ${ITEM} ${ITEM_IDLE}`}>
+        {isDark ? <Moon size={17} aria-hidden="true" /> : <Sun size={17} aria-hidden="true" />}
+        Dark mode
+        <span className="ml-auto text-xs text-white/50" aria-hidden="true">
+          {isDark ? 'On' : 'Off'}
+        </span>
+      </button>
+    </div>
   );
 }
 
 export default function Layout() {
-  const [isDark, toggleDark] = useDarkMode();
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const { isLoggedIn, logout } = useAuth();
-  const navigate = useNavigate();
+  // A modal <dialog> provides the focus trap, Escape key and inert background.
+  const drawer = useRef<HTMLDialogElement>(null);
+  const closeDrawer = () => drawer.current?.close();
 
-  function handleGetStarted() {
-    navigate(isLoggedIn ? '/voyage-setup' : '/login');
-  }
-
-  function handleLogout() {
-    logout();
-    navigate('/');
-  }
+  // An open drawer must not stay modal once the window reaches desktop width.
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 1024px)');
+    const onChange = () => {
+      if (desktop.matches) drawer.current?.close();
+    };
+    desktop.addEventListener('change', onChange);
+    return () => desktop.removeEventListener('change', onChange);
+  }, []);
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b border-border bg-card/95 backdrop-blur-none">
-        <div className="mx-auto flex max-w-[1400px] items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <NavLink to="/" className="flex cursor-pointer items-center gap-3" aria-label="Q-Fleet AI home">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Anchor size={18} aria-hidden="true" />
-            </span>
-            <span className="flex flex-col leading-tight">
-              <span className="text-base font-bold tracking-tight text-foreground">Q-Fleet AI</span>
-              <span className="hidden text-[11px] font-medium text-muted-foreground sm:block">
-                Fleet Optimization Platform
-              </span>
-            </span>
-          </NavLink>
+    <div className="flex min-h-screen flex-col bg-background text-foreground lg:flex-row">
+      <aside className="print-hide sticky top-0 hidden h-screen w-52 shrink-0 overflow-y-auto bg-brand-navy lg:block">
+        <SidebarBody />
+      </aside>
 
-          <nav className="hidden items-center gap-1 md:flex" aria-label="Primary">
-            {NAV_LINKS.map((link) => (
-              <NavLink key={link.to} to={link.to} end={link.end} className={navLinkClass}>
-                {link.label}
-              </NavLink>
-            ))}
-          </nav>
-
-          <div className="flex items-center gap-2 sm:gap-3">
-            {isLoggedIn ? (
-              <div className="hidden items-center gap-2 lg:flex">
-                <span
-                  className="flex h-9 w-9 items-center justify-center rounded-full bg-accent text-sm font-bold text-white"
-                  aria-hidden="true"
-                >
-                  Q
-                </span>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                >
-                  <LogOut size={15} aria-hidden="true" />
-                  Log out
-                </button>
-              </div>
-            ) : (
-              <>
-                <NavLink
-                  to="/login"
-                  className="hidden cursor-pointer rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring lg:inline-flex"
-                >
-                  Log in
-                </NavLink>
-                <button
-                  type="button"
-                  onClick={handleGetStarted}
-                  className="hidden cursor-pointer items-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white shadow-sm transition-all duration-200 hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-card lg:inline-flex"
-                >
-                  Get Started
-                </button>
-              </>
-            )}
-            <DarkModeToggle isDark={isDark} onToggle={toggleDark} />
-            <button
-              type="button"
-              onClick={() => setMobileOpen((o) => !o)}
-              aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
-              aria-expanded={mobileOpen}
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg border border-border text-foreground transition-colors duration-200 hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring md:hidden"
-            >
-              {mobileOpen ? <X size={18} aria-hidden="true" /> : <Menu size={18} aria-hidden="true" />}
-            </button>
-          </div>
-        </div>
-
-        {mobileOpen && (
-          <nav
-            className="flex flex-col gap-1 border-t border-border px-4 py-3 md:hidden"
-            aria-label="Primary mobile"
-          >
-            {NAV_LINKS.map((link) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                end={link.end}
-                className={navLinkClass}
-                onClick={() => setMobileOpen(false)}
-              >
-                {link.label}
-              </NavLink>
-            ))}
-            {isLoggedIn ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileOpen(false);
-                  handleLogout();
-                }}
-                className="cursor-pointer rounded-lg px-3 py-2 text-left text-sm font-medium text-muted-foreground transition-colors duration-200 hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              >
-                Log out
-              </button>
-            ) : (
-              <NavLink to="/login" className={navLinkClass} onClick={() => setMobileOpen(false)}>
-                Log in
-              </NavLink>
-            )}
-          </nav>
-        )}
+      <header className="sticky top-0 z-40 flex items-center justify-between bg-brand-navy px-3 py-2 lg:hidden">
+        <Brand />
+        <button
+          type="button"
+          onClick={() => drawer.current?.showModal()}
+          aria-label="Open menu"
+          aria-haspopup="dialog"
+          className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-lg text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          <Menu size={20} aria-hidden="true" />
+        </button>
       </header>
 
-      <main className="flex-1">
+      <dialog
+        ref={drawer}
+        aria-label="Menu"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) closeDrawer(); // backdrop
+        }}
+        className="print-hide m-0 h-full max-h-none w-64 max-w-[85vw] bg-brand-navy p-0 backdrop:bg-black/50"
+      >
+        <div className="relative h-full overflow-y-auto">
+          <button
+            type="button"
+            onClick={closeDrawer}
+            aria-label="Close menu"
+            className="absolute right-3 top-3 flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+          <SidebarBody onNavigate={closeDrawer} />
+        </div>
+      </dialog>
+
+      <main className="min-w-0 flex-1">
         <Outlet />
       </main>
-
-      <footer className="border-t border-border bg-card">
-        <div className="mx-auto grid max-w-[1400px] grid-cols-1 gap-10 px-4 py-14 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
-          <div className="flex flex-col gap-3 sm:col-span-2 lg:col-span-1">
-            <div className="flex items-center gap-2">
-              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-                <Anchor size={14} aria-hidden="true" />
-              </span>
-              <span className="text-sm font-bold text-foreground">Q-Fleet AI</span>
-            </div>
-            <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-              Decision-support platform for maritime fleet operators — predictive fuel &amp; cost
-              modeling, lifecycle emissions, and multi-objective voyage optimization.
-            </p>
-          </div>
-
-          <div className="flex flex-col gap-3">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-foreground">Platform</h3>
-            <nav className="flex flex-col gap-2 text-xs" aria-label="Footer platform">
-              <NavLink to="/" end className="cursor-pointer font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground">
-                Home
-              </NavLink>
-              <NavLink to="/voyage-setup" className="cursor-pointer font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground">
-                Voyage Setup
-              </NavLink>
-              <NavLink to="/about" className="cursor-pointer font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground">
-                About
-              </NavLink>
-            </nav>
-          </div>
-
-          <div className="flex flex-col gap-3">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-foreground">Methodology</h3>
-            <nav className="flex flex-col gap-2 text-xs" aria-label="Footer methodology">
-              <NavLink to="/about" className="cursor-pointer font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground">
-                Prediction models
-              </NavLink>
-              <NavLink to="/about" className="cursor-pointer font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground">
-                Emissions methodology
-              </NavLink>
-              <NavLink to="/about" className="cursor-pointer font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground">
-                Optimization approach
-              </NavLink>
-            </nav>
-          </div>
-
-          <div className="flex flex-col gap-3">
-            <h3 className="text-xs font-bold uppercase tracking-wide text-foreground">Get started</h3>
-            <nav className="flex flex-col gap-2 text-xs" aria-label="Footer get started">
-              <NavLink to="/voyage-setup" className="cursor-pointer font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground">
-                Start a voyage optimization
-              </NavLink>
-              {isLoggedIn ? (
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="cursor-pointer text-left font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground"
-                >
-                  Log out
-                </button>
-              ) : (
-                <NavLink to="/login" className="cursor-pointer font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground">
-                  Log in
-                </NavLink>
-              )}
-            </nav>
-          </div>
-        </div>
-        <div className="border-t border-border px-4 py-4 text-center text-[11px] text-muted-foreground sm:px-6">
-          © {new Date().getFullYear()} Q-Fleet AI. Decision support for green fleet optimization.
-        </div>
-      </footer>
     </div>
   );
 }
