@@ -1,6 +1,6 @@
 import { Anchor, BookOpen, ChartScatter, History, Menu, Moon, Navigation, Sun, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useDarkMode } from '../useDarkMode';
 
 const NAV_LINKS = [
@@ -9,6 +9,16 @@ const NAV_LINKS = [
   { to: '/history', label: 'History', icon: History },
   { to: '/method', label: 'Method', icon: BookOpen },
 ];
+
+const TITLES: Record<string, string> = {
+  '/plan': 'Plan a voyage',
+  '/results': 'Results',
+  '/report': 'Voyage report',
+  '/history': 'History',
+  '/method': 'Method',
+};
+// The title index.html ships with, kept for the home page.
+const HOME_TITLE = document.title;
 
 // The sidebar is brand navy in both themes, so its colors do not follow tokens.
 const ITEM =
@@ -65,6 +75,11 @@ export default function Layout() {
   // A modal <dialog> provides the focus trap, Escape key and inert background.
   const drawer = useRef<HTMLDialogElement>(null);
   const closeDrawer = () => drawer.current?.close();
+
+  const path = useLocation().pathname.replace(/(.)\/$/, '$1');
+  useEffect(() => {
+    document.title = path === '/' ? HOME_TITLE : `${TITLES[path] ?? 'Page not found'} · Q-Fleet AI`;
+  }, [path]);
 
   // An open drawer must not stay modal once the window reaches desktop width.
   useEffect(() => {

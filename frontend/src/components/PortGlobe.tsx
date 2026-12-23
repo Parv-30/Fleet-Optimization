@@ -1,3 +1,4 @@
+import { Pause, Play } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Globe, { type GlobeMethods } from 'react-globe.gl';
 import type { Port, RouteOption } from '../types';
@@ -59,6 +60,7 @@ export interface PortGlobeProps {
 const DEFAULT_ALTITUDE = 2.2;
 const FLY_TO_ALTITUDE = 1.4;
 const FLY_TO_MS = 1200;
+const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
 
 export default function PortGlobe({
   ports,
@@ -73,7 +75,24 @@ export default function PortGlobe({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [dims, setDims] = useState({ width: 0, height: 480 });
   const [globeReady, setGlobeReady] = useState(false);
-  const autoRotateRef = useRef(true);
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia(REDUCED_MOTION).matches);
+  // Idle rotation: off with reduced motion, and once a port is chosen.
+  const [rotating, setRotating] = useState(() => !reducedMotion && !origin && !destination);
+  const [seenPair, setSeenPair] = useState(`${origin}|${destination}`);
+  if (seenPair !== `${origin}|${destination}`) {
+    setSeenPair(`${origin}|${destination}`);
+    if (origin || destination) setRotating(false);
+  }
+
+  useEffect(() => {
+    const query = window.matchMedia(REDUCED_MOTION);
+    const onChange = () => {
+      setReducedMotion(query.matches);
+      if (query.matches) setRotating(false);
+    };
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
 
   const theme = isDark ? THEME.dark : THEME.light;
 
@@ -92,16 +111,18 @@ export default function PortGlobe({
     return () => observer.disconnect();
   }, []);
 
-  // Auto-rotate when idle; stop on user drag/zoom, matching typical globe UX.
   useEffect(() => {
     if (!globeReady || !globeRef.current) return;
     const controls = globeRef.current.controls();
-    controls.autoRotate = autoRotateRef.current;
+    controls.autoRotate = rotating;
     controls.autoRotateSpeed = 0.6;
-    const stopRotation = () => {
-      autoRotateRef.current = false;
-      controls.autoRotate = false;
-    };
+  }, [globeReady, rotating]);
+
+  // A drag or zoom also stops the rotation.
+  useEffect(() => {
+    if (!globeReady || !globeRef.current) return;
+    const controls = globeRef.current.controls();
+    const stopRotation = () => setRotating(false);
     controls.addEventListener('start', stopRotation);
     return () => controls.removeEventListener('start', stopRotation);
   }, [globeReady]);
@@ -149,15 +170,12 @@ export default function PortGlobe({
     }
     const port = portsByName.get(newValue);
     if (!port) return;
-    globeRef.current.pointOfView({ lat: port.lat, lng: port.lon, altitude: FLY_TO_ALTITUDE }, FLY_TO_MS);
-  }, [origin, destination, portsByName, globeReady]);
+    globeRef.current.pointOfView({ lat: port.lat, lng: port.lon, altitude: FLY_TO_ALTITUDE }, reducedMotion ? 0 : FLY_TO_MS);
+  }, [origin, destination, portsByName, globeReady, reducedMotion]);
 
   const handlePointClick = (point: object) => {
     const port = point as GlobePort;
-    autoRotateRef.current = false;
-    if (globeRef.current) {
-      globeRef.current.controls().autoRotate = false;
-    }
+    setRotating(false);
     lastClickedRef.current = port.name;
     // Cleanest single-callback API: caller decides which field to fill.
     // Default heuristic -- empty origin fills first, otherwise destination,
@@ -193,7 +211,17 @@ export default function PortGlobe({
   }, [hasRealPath, origin, destination, portsByName]);
 
   return (
-    <div ref={containerRef} className={className ?? ''}>
+    <div ref={containerRef} className={`relative ${className ?? ''}`}>
+      {globeReady && (
+        <button
+          type="button"
+          onClick={() => setRotating(!rotating)}
+          className="absolute right-2 top-2 z-10 flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {rotating ? <Pause size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
+          {rotating ? 'Pause rotation' : 'Rotate globe'}
+        </button>
+      )}
       {dims.width > 0 && (
         <Globe
           ref={globeRef}
@@ -239,7 +267,7 @@ export default function PortGlobe({
           pathPointLng={(p: unknown) => (p as [number, number])[1]}
           pathColor={() => theme.pathColor}
           pathStroke={1.5}
-          pathTransitionDuration={800}
+          pathTransitionDuration={reducedMotion ? 0 : 800}
           // Straight-arc fallback (no real path yet)
           arcsData={arcsData}
           arcColor={() => theme.pathColor}
@@ -247,7 +275,8 @@ export default function PortGlobe({
           arcAltitudeAutoScale={0.3}
           arcDashLength={0.6}
           arcDashGap={0.3}
-          arcDashAnimateTime={2500}
+          arcsTransitionDuration={reducedMotion ? 0 : 1000}
+          pointsTransitionDuration={reducedMotion ? 0 : 1000}
         />
       )}
     </div>

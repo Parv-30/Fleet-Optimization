@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, useCallback, useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import VoyageForm from '../components/VoyageForm';
-import PortGlobe from '../components/PortGlobe';
 import { BLANK_PLAN, fromRequest, type PlanPrefill } from '../components/plan/fromRequest';
 import { useRouteOptions } from '../components/plan/useRouteOptions';
 import PageHeader from '../components/ui/PageHeader';
@@ -9,6 +8,9 @@ import { ApiError, getPorts, runOptimization } from '../api';
 import { useDarkMode } from '../useDarkMode';
 import { getRun, saveRun } from '../lib/runs';
 import type { OptimizationRequest, Port } from '../types';
+
+// The globe library is most of this page's size; MapPanel shows a fallback.
+const PortGlobe = lazy(() => import('../components/PortGlobe'));
 
 // /plan?run=<id> starts from that saved run's request; /plan starts blank.
 export default function VoyageSetup() {

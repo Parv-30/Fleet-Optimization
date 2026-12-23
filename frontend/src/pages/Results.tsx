@@ -106,7 +106,7 @@ function RunScreen({ run }: { run: Run }) {
               Edit voyage plan
             </Button>
             <Button
-              onClick={() => navigate('/report', { state: { request, candidates } })}
+              onClick={() => navigate(`/report?run=${encodeURIComponent(run.id)}`, { state: { request, candidates } })}
               icon={<FileText size={16} aria-hidden="true" />}
             >
               Generate report

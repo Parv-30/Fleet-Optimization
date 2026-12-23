@@ -1,9 +1,12 @@
 import { CloudSun, Globe } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
-import WeatherChart from '../WeatherChart';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 import Tabs from '../ui/Tabs';
+import ChunkBoundary from './ChunkBoundary';
 import { hintClass } from './fieldClasses';
 import type { RouteWeatherState } from './useRouteWeather';
+
+// The charting library is only needed once the weather tab is opened.
+const WeatherChart = lazy(() => import('../WeatherChart'));
 
 interface Props {
   map: ReactNode;
@@ -30,12 +33,18 @@ export default function MapPanel({ map, weather, isDark }: Props) {
       >
         {/* The globe stays mounted so switching tabs does not reload it. */}
         <div className={view === 'map' ? '' : 'hidden'}>
-          {map}
+          <ChunkBoundary name="map">
+            <Suspense fallback={<p className={`py-10 text-center ${hintClass}`}>Loading the globe…</p>}>{map}</Suspense>
+          </ChunkBoundary>
           <p className={`mt-2 ${hintClass}`}>Click a port to set the origin or destination. Click it again to clear.</p>
         </div>
         {view === 'weather' &&
           (weather.samples.length > 0 ? (
-            <WeatherChart samples={weather.samples} isDark={isDark} />
+            <ChunkBoundary name="weather chart">
+              <Suspense fallback={<p className={`py-10 text-center ${hintClass}`}>Loading the chart…</p>}>
+                <WeatherChart samples={weather.samples} isDark={isDark} />
+              </Suspense>
+            </ChunkBoundary>
           ) : (
             <p className={`py-10 text-center ${hintClass}`}>
               {weather.loading
