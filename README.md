@@ -1,180 +1,203 @@
 # Q-Fleet
 
-Q-Fleet is a decision-support platform for green fleet optimization in
-maritime shipping: it predicts a vessel's fuel consumption, operating cost,
-and voyage time with an ensemble ML model, converts that into lifecycle GHG
-emissions, then searches the space of fleet configurations (vessel, route,
-speed, fuel type) with a quantum-inspired optimizer (QPSO) whose candidates
-are scored by calling back into the prediction and emissions logic, before
-ranking the scored population with NSGA-II into a Pareto front that a
-dashboard presents to an operator for a deployment decision.
+Q-Fleet is decision support for cargo voyages. For a given voyage it compares combinations of vessel, route, speed and fuel, and estimates fuel use, operating cost, voyage time and lifecycle greenhouse gas (GHG) emissions for each. The results are options to weigh against each other, not one guaranteed answer.
 
-## Highlights
+The estimates come from models trained on synthetic data and have not been validated against real ships. Do not use them for navigation, commercial or regulatory decisions.
 
-- **Five independent microservices** (data, prediction, emissions,
-  optimization, gateway) orchestrated with Docker Compose. They talk over
-  HTTP, except that the optimizer calls prediction and emissions over
-  RabbitMQ.
-- **XGBoost ensemble model** predicting fuel consumption, operating cost,
-  and voyage time from engineered voyage features.
-- **QPSO + NSGA-II optimization loop**: a quantum-inspired particle swarm
-  explores the fleet-configuration space while NSGA-II ranks the scored
-  population into a Pareto front across competing objectives (fuel, cost,
-  emissions, reliability, cargo satisfaction, fleet utilization).
-- **React + TypeScript dashboard** for comparing Pareto-optimal scenarios
-  and trade-offs before committing to a deployment configuration.
-- **Honest, calibrated-synthetic data pipeline** — cargo ranges based on a
-  real vessel-spec dataset bound a physics-plausible generator where no free,
-  jointly-covering AIS dataset exists; see [Data sourcing](#data-sourcing) below for the full reasoning.
+## Screens
 
-## Parameter classification
-
-| Category | Contents |
-|---|---|
-| User-controlled parameters | vessel selection, route/route constraints, cargo requirement, speed limits/preferences, fuel preferences, delivery deadline, operational constraints |
-| Automatically obtained parameters | weather (ocean current is a fixed placeholder), route distances, built-in vessel catalog, assumed fuel prices and emission factors |
-| Data-processing outputs | cleaned data, normalized data, engineered features |
-| ML-generated outputs | fuel consumption, operating cost, voyage time |
-| Emission-model outputs | lifecycle GHG emissions |
-| Optimization-generated values | optimal vessel, optimal route, optimal speed, optimal fuel, Pareto-optimal combinations |
-| Final dashboard outputs | scenario comparison, trade-offs, recommended configurations, deployment recommendation |
+| Screen | Path | Contents |
+|---|---|---|
+| Home | `/` | Links to planning and to the method, and recent runs |
+| Plan | `/plan` | Ports (from lists or a 3D globe), route, cargo, vessel, speed, allowed fuels, delivery deadline, weather; map and route weather |
+| Results | `/results` | A recommended option, option cards and detail, trade-off chart, table of all options |
+| Report | `/report` | Printable summary of a run, with an algorithm benchmark run on request |
+| History | `/history` | The last 20 runs, stored in the browser's `localStorage` |
+| Method | `/method` | How the figures are produced, and their limits |
 
 ## Architecture
 
-Five microservices, one added per phase, orchestrated locally with Docker
-Compose. `optimization-service` calls `prediction-service` and
-`emissions-service` over RabbitMQ (RPC request/reply). Every other call
-between services is plain HTTP.
-
-| Phase | Service | Responsibility | Status |
-|---|---|---|---|
-| 1 | `data-service` | Ingest, clean, validate, transform, and feature-engineer vessel/route/weather/fuel data; expose a query API for downstream services | **done** |
-| 2 | `prediction-service` | Ensemble ML model (XGBoost) — input: processed features; output: fuel consumption, operating cost, voyage time | **done** |
-| 3 | `emissions-service` | Lifecycle GHG calculator — input: fuel + fuel type + emission factors; output: lifecycle GHG emissions | **done** |
-| 4 | `optimization-service` | QPSO generates candidate fleet configs → RPC calls to prediction-service and emissions-service per candidate → objective evaluation (minimize fuel/cost/GHG; maximize reliability/cargo satisfaction/fleet utilization) → NSGA-II non-dominated sorting → Pareto front | **done** |
-| 5 | `gateway` + `frontend` (React) | API gateway aggregating all services; dashboard for Pareto-front comparison, scenario trade-offs, and deployment recommendation | **done** |
-
-The optimization loop (Phase 4) is not a one-way pipeline: every QPSO
-candidate must round-trip through `prediction-service` and
-`emissions-service` before NSGA-II can rank the population.
-`optimization-service` is the only service that calls both.
-
-## Canonical data contract
-
-Every hand-off point in the pipeline is a versioned Pydantic model in
-[`services/common/schemas.py`](services/common/schemas.py), imported by every
-service rather than redefined per-service:
-
-- **`VoyageRequest`** — user-controlled + automatically-obtained parameters,
-  the raw input to the pipeline.
-- **`ProcessedFeatures`** — data-processing output (`data-service`'s
-  deliverable; `prediction-service`'s model input).
-- **`PredictionResponse`** — ML-generated outputs (`prediction-service`).
-- **`EmissionResponse`** — emission-model output (`emissions-service`).
-- **`OptimizationCandidate`** — a QPSO population member, populated
-  progressively with its `PredictionResponse`, `EmissionResponse`, and
-  `ObjectiveValues` as `optimization-service` scores it.
-
-## ML model choice
-
-**XGBoost** for `prediction-service` (Phase 2): fuel consumption is driven by
-nonlinear interactions (speed³ drag, cargo load × weather severity,
-vessel-type-specific efficiency curves) that gradient-boosted trees capture
-natively, it handles the mixed numeric + encoded-categorical feature set in
-`ProcessedFeatures` directly, and it's the standard strong baseline the
-pitch's own benchmarking narrative (vs. plain regression/GA/PSO) needs. See
-the Phase 1 plan for the full rationale.
-
-**Version pinning matters for `train.py`.** XGBoost's native JSON model
-format is not guaranteed compatible across major versions, so `train.py`
-must be run with the exact `xgboost` (and `scikit-learn`) versions pinned in
-`services/prediction-service/requirements.txt`. A mismatch between the
-training environment and the serving environment doesn't error — it silently
-produces wrong predictions from an apparently healthy model, which is a much
-harder bug to catch. Always train inside an environment (or the Docker image
-itself) that matches `requirements.txt` exactly.
-
-## Data sourcing
-
-Real AIS feeds jointly covering route, speed, cargo, weather, and fuel for
-commercial cargo vessels aren't available for free anywhere. `data-service`
-uses a **calibrated synthetic** approach instead: cargo-tonnage ranges per
-vessel type come from real vessel specifications (the Kaggle Global Cargo
-Ships dataset — real ships, CC0) if you add that CSV, which is not in the
-repo, and otherwise from built-in ranges based on its published figures; and a physics-plausible generator fabricates
-everything no free dataset provides jointly (route distance, speed, numeric
-weather, per-leg cargo utilization). A second Kaggle dataset ("Ship Fuel
-Consumption & CO2 Emissions Analysis") was evaluated and deliberately not
-used as a data source, since its own page states it's simulated data for
-small Nigerian-waterway craft, not measured telemetry for the commercial
-fleet this project models — see
-[`services/data-service/README.md`](services/data-service/README.md) for
-the full reasoning, real column mappings, and how to drop in the real CSV.
-
-## Running locally
-
-The prediction model isn't checked into the repo (trained artifacts aren't
-committed — see below), so train it once before bringing the stack up:
-
-```bash
-cd services/prediction-service
-pip install -r requirements.txt
-python train.py
+```mermaid
+flowchart LR
+    W[Website<br/>React, Vite] -->|HTTP| G[gateway]
+    G --> D[data-service]
+    G --> P[prediction-service]
+    G --> E[emissions-service]
+    G --> O[optimization-service]
+    O -->|HTTP: routes, weather| D
+    O <-->|RPC| R[(RabbitMQ)]
+    R <--> P
+    R <--> E
+    D -->|HTTP| M[Open-Meteo]
 ```
 
-This writes `fuel_consumption_model.json`, `operating_cost_model.json`,
-`voyage_time_model.json`, and `feature_columns.json` to `data/models/`,
-which `docker compose` will pick up on the next step.
+| Service | Host port | Role |
+|---|---|---|
+| `gateway` | 8090 (8080 in the container) | The API the website calls; proxies to the other services |
+| `data-service` | 8000 | Port catalog, sea routes (`searoute`), weather, feature engineering |
+| `prediction-service` | 8001 | XGBoost fuel, cost and voyage time models |
+| `emissions-service` | 8002 | Lifecycle GHG per fuel |
+| `optimization-service` | 8003 | QPSO search, NSGA-II ranking, algorithm benchmark |
+| `rabbitmq` | 5672, 15672 | Message broker; management UI at `http://localhost:15672` (`guest` / `guest`) |
 
-Then bring up the full stack:
+Each Python service serves interactive API docs at `/docs` on its port. The website runs outside Docker.
 
-```bash
+## How the optimizer works
+
+1. QPSO (quantum-behaved particle swarm optimization, which runs on ordinary computers) searches four dimensions: vessel, route, speed (8 to 24 knots) and fuel. User constraints pin or narrow them, and vessels too small for the cargo are excluded.
+2. Each candidate gets a fuel, cost and time prediction and an emissions figure, both over RabbitMQ RPC.
+3. A fixed weighted sum of the goals steers the swarm. It does not decide the final result.
+4. NSGA-II non-dominated sorting is applied to every candidate evaluated in the run, and the Pareto front is returned.
+
+The six goals are:
+
+| Minimize | Maximize |
+|---|---|
+| Fuel consumption (tonnes) | Reliability |
+| Operating cost | Cargo satisfaction |
+| Lifecycle GHG (tonnes CO2e) | Fleet utilization |
+
+Reliability, cargo satisfaction and fleet utilization are simple formulas written for this project, not measured probabilities. The fleet is ten example vessels, two of each type: container, bulk carrier, tanker, ro-ro and general cargo. The fuels searched are HFO, diesel, LNG, methanol, hydrogen and ammonia.
+
+The benchmark compares QPSO with NSGA-II, classical PSO with NSGA-II, and classical PSO with a weighted sum. It scores candidates with the training formula in-process rather than with the trained models.
+
+## Models and data
+
+- **Models.** Three XGBoost regressors: fuel consumption, operating cost and voyage time.
+- **Training data is synthetic.** `train.py` generates 30,000 voyages and labels each with a simplified physics formula (`services/prediction-service/app/physics_model.py`). No data from real voyages is involved. The scores printed after training measure how closely the models reproduce that formula, not how a real ship behaves.
+- **Vessel sizes.** Cargo tonnage ranges are built in. They can instead be derived from the Kaggle Global Cargo Ships dataset, which is not included; see [`services/data-service/README.md`](services/data-service/README.md).
+- **Prices.** Fuel prices and the 800 USD per hour operating rate are assumptions, not market quotes. Port and canal fees are left out.
+- **Emissions.** Fuel mass times per-fuel factors covering combustion and upstream production. Ammonia and hydrogen are assumed to be made from fossil gas.
+- **Routes.** Distances come from the `searoute` shipping-lane network. They are not navigational-grade.
+- **Weather.** With both origin and destination set, current wind, wave and temperature readings from Open-Meteo are used. Ocean current is a fixed 0.5 knots. Otherwise assumed values are used. Values you enter override both.
+
+## Prerequisites
+
+| Tool | Needed for |
+|---|---|
+| Git | Cloning the repository |
+| Docker with Docker Compose | Training the models and running the services |
+| Node.js 20.19 or later in the 20 line, or 22.12 or later | Website |
+| Python 3.12 | Running tests outside Docker (optional) |
+
+An internet connection is needed to build the images, for live weather and for the globe textures.
+
+## Running
+
+The commands below work in PowerShell.
+
+### 1. Clone
+
+```powershell
+git clone https://github.com/Parv-30/Fleet-Optimization.git
+cd Fleet-Optimization
+```
+
+### 2. Train the models
+
+Trained model files are not committed (`data/models/` is ignored by Git), and the Docker build does not train them. A fresh clone must train them once, before the services are started. From the repository root:
+
+```powershell
+docker run --rm -v "${PWD}:/repo" -w /repo/services/prediction-service python:3.12-slim sh -c "pip install -r requirements.txt && python train.py"
+```
+
+This takes several minutes and writes these files to `data/models/`:
+
+- `fuel_consumption_model.json`
+- `operating_cost_model.json`
+- `voyage_time_model.json`
+- `feature_columns.json`
+
+Without them `prediction-service` exits at startup.
+
+Train with the versions pinned in `services/prediction-service/requirements.txt`, as the command above does. A model trained with a different XGBoost version may not behave the same when served.
+
+### 3. Start the services
+
+```powershell
 docker compose up --build
 ```
 
-Brings up RabbitMQ (management UI at `localhost:15672`, guest/guest),
-`data-service` (`localhost:8000`), `prediction-service` (`localhost:8001`),
-`emissions-service` (`localhost:8002`), `optimization-service`
-(`localhost:8003`), and `gateway` (`localhost:8090`) — each service's
-interactive API docs are at `/docs` on its own port.
+`http://localhost:8090/health` reports whether the gateway can reach each service. To stop, press Ctrl+C, then run `docker compose down`.
 
-For the dashboard, run the frontend separately:
+### 4. Start the website
 
-```bash
+In a second terminal:
+
+```powershell
 cd frontend
 npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. Set `VITE_API_BASE_URL` in `frontend/.env.local`
-(see `frontend/.env.example`) if the gateway isn't on the default port.
+Open `http://localhost:5173`.
 
-To run a service's tests directly (no Docker required):
+## Tests
 
-```bash
-cd services/data-service
-python -m pytest tests/ -v
+The tests need trained models (step 2). Each service is tested from its own directory. From the repository root:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python -m pip install -r services/data-service/requirements.txt -r services/prediction-service/requirements.txt -r services/emissions-service/requirements.txt -r services/optimization-service/requirements.txt -r services/gateway/requirements.txt
+
+foreach ($s in "data-service", "prediction-service", "emissions-service", "optimization-service", "gateway") {
+    Push-Location "services/$s"
+    ..\..\.venv\Scripts\python -m pytest tests
+    Pop-Location
+}
 ```
 
-**Note:** `data-service/requirements.txt` pins `pyarrow==18.1.0`, which has
-prebuilt wheels for Python 3.12 (used inside the Docker image) but not for
-newer interpreters like 3.14 — if running tests natively on a host with
-Python 3.14+, pyarrow may fail to install/build; this doesn't affect the
-Docker path. `prediction-service` similarly needs `xgboost`/`scikit-learn`
-versions matching `requirements.txt` exactly — a mismatch between training
-and serving environments can silently produce wrong predictions rather than
-an error, so train and serve with the same pinned versions.
+Tests that need a running RabbitMQ or network access are skipped when it is not available.
+
+Frontend build and lint:
+
+```powershell
+cd frontend
+npm install
+npm run build
+npm run lint
+```
+
+## Configuration
+
+`docker-compose.yml` already sets the values needed between containers.
+
+| Variable | Used by | Default | Purpose |
+|---|---|---|---|
+| `DATA_SERVICE_URL` | gateway, prediction, optimization | `http://localhost:8000` | Address of `data-service` |
+| `PREDICTION_SERVICE_URL` | gateway | `http://localhost:8001` | Address of `prediction-service` |
+| `EMISSIONS_SERVICE_URL` | gateway | `http://localhost:8002` | Address of `emissions-service` |
+| `OPTIMIZATION_SERVICE_URL` | gateway | `http://localhost:8003` | Address of `optimization-service` |
+| `RABBITMQ_HOST` | prediction, emissions, optimization | `localhost` | Broker host |
+| `FRONTEND_ORIGIN` | gateway | unset | One extra allowed CORS origin, besides `http://localhost:5173` and `http://localhost:3000` |
+| `PROCESSED_RECORDS_PATH` | data | `data/processed/voyages.parquet` | File served by `GET /records` |
+| `VITE_API_BASE_URL` | website | `http://localhost:8090` | Gateway address; set in `frontend/.env.local` (see `frontend/.env.example`) |
 
 ## Repository layout
 
 ```
 services/
-  common/                shared Pydantic schemas (the data contract)
-  data-service/          ingestion, real routing, feature pipeline, REST API
-  prediction-service/    XGBoost fuel/cost/time model, training script
+  common/                shared data schemas
+  data-service/          ports, routing, weather, features, synthetic data
+  prediction-service/    models, physics formula, train.py, benchmark.py
   emissions-service/     lifecycle GHG calculator
-  optimization-service/  QPSO + NSGA-II fleet optimizer
-  gateway/                API gateway aggregating the services above
-frontend/                React dashboard (Vite + TypeScript + Tailwind)
-docker-compose.yml       local orchestration (RabbitMQ + services)
+  optimization-service/  QPSO, NSGA-II, benchmark
+  gateway/               API gateway
+frontend/                website (React, TypeScript, Vite, Tailwind CSS)
+data/
+  models/                trained model files (not committed)
+  raw/                   optional input datasets (not committed)
+docker-compose.yml       RabbitMQ and the five services
 ```
+
+## Known limitations
+
+- **No authentication.** The gateway and the services accept any request, and RabbitMQ uses the default `guest` account. Compose publishes all of their ports on the host. Run it only on a trusted machine or network.
+- **No validation against real ships.** See [Models and data](#models-and-data).
+- **No frontend tests.** The website is checked only by the type-checked build and the linter.
+- **Long runs can time out.** The gateway waits 120 seconds for an optimization and 300 seconds for a benchmark, then returns HTTP 502. The allowed maximum of 200 rounds of 100 candidates means 20,000 evaluations, so large settings may exceed the limit. The website defaults to 20 rounds of 15.
+- **Large globe bundle.** The globe is a separate chunk of about 1.9 MB minified (about 540 kB gzipped), loaded with the Plan screen.
+- **Globe textures are remote.** They are loaded from `unpkg.com`, so the globe is not fully available offline.
+- **Simplified voyage model.** Any fuel can be paired with any vessel; engine compatibility, bunkering availability and shore power are not part of the search.
+- **Weather is not a forecast for the voyage.** Current readings are averaged along the route, whenever the ship would reach each point.
+- **The search is a sample.** A better option may exist outside the candidates evaluated.
