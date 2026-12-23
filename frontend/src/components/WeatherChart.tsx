@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronLeft, ChevronRight, Wind, Waves, Thermometer } from 'lucide-react';
+import { Wind, Waves, Thermometer } from 'lucide-react';
 import {
   CartesianGrid,
   Line,
@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { WeatherSample } from '../types';
+import SegmentedControl from './ui/SegmentedControl';
 
 // Recharts sets SVG stroke/fill as literal attributes, so (per ParetoChart's
 // precedent in this codebase) they don't pick up the `.dark` class's CSS
@@ -139,88 +140,35 @@ export default function WeatherChart({ samples, isDark = false }: WeatherChartPr
   const meta = METRIC_META[metric];
   const currentDayLabel = day === 0 ? 'Now (current conditions)' : `Day ${day + 1} — ${dayLabel(samples[0], day)}`;
 
-  // Outer card chrome mirrors ParetoChart.tsx's <section> exactly (same
-  // rounded-xl/border-border/bg-card surface, p-3.5/p-4 padding scale, and
-  // the xs uppercase muted-foreground section label) so the two charts on
-  // this page read as one consistent "chart card" system, not two
-  // different visual languages. Day/metric controls stay WeatherChart's
-  // own simpler interaction model (no axis-swap dropdowns) -- only the
-  // outer chrome and tooltip are unified with ParetoChart here.
   return (
-    <section
-      aria-labelledby="weather-chart-heading"
-      className="rounded-xl border border-border bg-card p-3.5 shadow-sm sm:p-4"
-    >
-      <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h2 id="weather-chart-heading" className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Weather Along Route
-        </h2>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-1 rounded-lg border border-border bg-background p-1">
-            <button
-              type="button"
-              onClick={() => setDay((d) => Math.max(0, d - 1))}
-              disabled={day === 0}
-              aria-label="Previous day"
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <ChevronLeft size={16} aria-hidden="true" />
-            </button>
-            <div className="flex" role="tablist" aria-label="Forecast day">
-              {Array.from({ length: DAY_COUNT }, (_, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  role="tab"
-                  aria-selected={day === i}
-                  onClick={() => setDay(i)}
-                  className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-ring ${
-                    day === i
-                      ? 'bg-primary text-primary-foreground'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  Day {i + 1}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => setDay((d) => Math.min(DAY_COUNT - 1, d + 1))}
-              disabled={day === DAY_COUNT - 1}
-              aria-label="Next day"
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <ChevronRight size={16} aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-1 rounded-lg border border-border bg-background p-1">
-            {(Object.keys(METRIC_META) as Metric[]).map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={metric === m}
-                onClick={() => setMetric(m)}
-                className={`flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-ring ${
-                  metric === m
-                    ? 'bg-primary text-primary-foreground'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                {METRIC_META[m].icon}
-                {METRIC_META[m].label}
-              </button>
-            ))}
-          </div>
-        </div>
+    <div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <SegmentedControl
+          label="Forecast day"
+          value={String(day)}
+          onChange={(v) => setDay(Number(v))}
+          options={Array.from({ length: DAY_COUNT }, (_, i) => ({
+            value: String(i),
+            label: i === 0 ? 'Now' : `Day ${i + 1}`,
+          }))}
+        />
+        <SegmentedControl<Metric>
+          label="Measure"
+          value={metric}
+          onChange={setMetric}
+          options={(Object.keys(METRIC_META) as Metric[]).map((m) => ({
+            value: m,
+            label: METRIC_META[m].label,
+            icon: METRIC_META[m].icon,
+          }))}
+        />
       </div>
 
       <p className="mb-2 text-sm text-muted-foreground">
         {meta.label} at each sampled waypoint — <span className="font-semibold text-foreground">{currentDayLabel}</span>
       </p>
 
-      <div className="h-[280px] w-full sm:h-[340px] lg:h-[380px]">
+      <div className="h-[260px] w-full sm:h-[300px]">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={rows} margin={{ top: 10, right: 20, bottom: 32, left: 10 }}>
             <CartesianGrid stroke={palette.grid} strokeDasharray="3 3" vertical={false} />
@@ -251,9 +199,8 @@ export default function WeatherChart({ samples, isDark = false }: WeatherChartPr
         </ResponsiveContainer>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        Hover a point to see the exact value at that waypoint. Switch days or metric above to see other slices
-        of the same route.
+        {samples.length} point{samples.length === 1 ? '' : 's'} along the route, in travel order. Hover or tap for values.
       </p>
-    </section>
+    </div>
   );
 }

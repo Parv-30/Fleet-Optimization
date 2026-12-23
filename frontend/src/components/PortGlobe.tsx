@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Globe, { type GlobeMethods } from 'react-globe.gl';
-import { getPorts, ApiError } from '../api';
 import type { Port, RouteOption } from '../types';
 
 // Bundled by three-globe (react-globe.gl's rendering dependency) and
@@ -46,6 +45,7 @@ interface GlobePort extends Port {
 }
 
 export interface PortGlobeProps {
+  ports: Port[];
   origin: string;
   destination: string;
   /** Fired when a marker is clicked on the globe, naming which field it should fill. */
@@ -61,6 +61,7 @@ const FLY_TO_ALTITUDE = 1.4;
 const FLY_TO_MS = 1200;
 
 export default function PortGlobe({
+  ports,
   origin,
   destination,
   onSelectPort,
@@ -70,26 +71,11 @@ export default function PortGlobe({
 }: PortGlobeProps) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [ports, setPorts] = useState<Port[]>([]);
-  const [portsError, setPortsError] = useState('');
   const [dims, setDims] = useState({ width: 0, height: 480 });
   const [globeReady, setGlobeReady] = useState(false);
   const autoRotateRef = useRef(true);
 
   const theme = isDark ? THEME.dark : THEME.light;
-
-  // Reuse the same port catalog fetch the dropdowns use -- no duplicate
-  // fetch logic, just a second consumer of the existing getPorts() API fn.
-  useEffect(() => {
-    const controller = new AbortController();
-    getPorts(controller.signal)
-      .then(setPorts)
-      .catch((err) => {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        setPortsError(err instanceof ApiError ? err.message : 'Could not load the port catalog.');
-      });
-    return () => controller.abort();
-  }, []);
 
   // Responsive sizing: react-globe.gl wants explicit width/height, not %.
   useEffect(() => {
@@ -97,11 +83,12 @@ export default function PortGlobe({
     if (!el) return;
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
-      if (!entry) return;
-      setDims((prev) => ({ ...prev, width: entry.contentRect.width }));
+      // Width is 0 while the map tab is hidden; keep the last size.
+      if (!entry || entry.contentRect.width === 0) return;
+      const width = entry.contentRect.width;
+      setDims({ width, height: Math.max(300, Math.min(Math.round(width), 480)) });
     });
     observer.observe(el);
-    setDims((prev) => ({ ...prev, width: el.clientWidth }));
     return () => observer.disconnect();
   }, []);
 
@@ -207,11 +194,6 @@ export default function PortGlobe({
 
   return (
     <div ref={containerRef} className={className ?? ''}>
-      {portsError && (
-        <p role="alert" className="mb-2 text-xs text-destructive">
-          {portsError}
-        </p>
-      )}
       {dims.width > 0 && (
         <Globe
           ref={globeRef}
