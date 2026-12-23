@@ -72,28 +72,6 @@ def _load_data_service_module(module_name: str, file_name: str) -> types.ModuleT
     return module
 
 
-# ingestion.py does `from app.routing import compute_route`, and routing.py
-# does `from app.port_catalog import ...` -- both resolve against whatever
-# `app` package is already in sys.modules, which by this point is
-# prediction-service's own `app` (imported above for physics_model), not
-# data-service's. Load data-service's port_catalog/routing modules the same
-# file-based way and register them under `app.port_catalog`/`app.routing`
-# *before* loading ingestion.py, so ingestion's plain `from app.X import Y`
-# statements resolve to data-service's real modules instead of either
-# colliding with prediction-service's `app` package or raising
-# ModuleNotFoundError.
-import app as _prediction_service_app_package
-
-_port_catalog_module = _load_data_service_module("port_catalog", "port_catalog.py")
-sys.modules["app.port_catalog"] = _port_catalog_module
-setattr(_prediction_service_app_package, "port_catalog", _port_catalog_module)
-
-# routing.py's own `from app.port_catalog import ...` must resolve *after*
-# the registration above, hence loading it only now.
-_routing_module = _load_data_service_module("routing", "routing.py")
-sys.modules["app.routing"] = _routing_module
-setattr(_prediction_service_app_package, "routing", _routing_module)
-
 _feature_pipeline_module = _load_data_service_module("feature_pipeline", "feature_pipeline.py")
 _ingestion_module = _load_data_service_module("ingestion", "ingestion.py")
 
@@ -112,6 +90,8 @@ FEATURE_COLUMNS: list[str] = [
     "cargo_tonnes",
     "cargo_utilization",
     "weather_severity",
+    "current_speed",
+    "effective_speed_knots",
     # One-hot encoded vessel_type / fuel_type columns (see ProcessedFeatures
     # in common/schemas.py for why these replaced a single ordinal int per
     # category) -- listed in the same order the fields are declared on
@@ -218,20 +198,43 @@ _TARGET_MODEL_FILENAMES: dict[str, str] = {
 # have traded away real accuracy on this target for no corresponding safety
 # benefit. This is exactly the kind of diagnosis-driven, per-target decision
 # this project's documentation style expects, not a blanket policy applied
-# without evidence.
+# without evidence. (It is still fit on a log link, via the reg:gamma
+# objective in `_TARGET_PARAM_OVERRIDES`, which needs no inverse at serving.)
+# The figures in this comment were measured on the earlier six-route data.
 _LOG_TRANSFORMED_TARGETS: frozenset[str] = frozenset({"fuel_consumption", "operating_cost"})
 
 TEST_SIZE = 0.2
 RANDOM_STATE = 42
 
-# Reasonable, un-tuned defaults -- adequate for a hackathon deliverable, not
-# the result of a hyperparameter search.
+# Rows of synthetic data the production models are trained on. Route length is
+# sampled continuously (150-28,000 km), which needs far more rows to cover
+# than a handful of fixed routes would, and the corners of the input space
+# (8 kn into a 3 kn head current) are rare in any draw.
+TRAINING_RECORD_COUNT = 30000
+
+# Many shallow trees: the physics labels are close to a product of powers
+# (distance x speed^n x size), which is near-additive in log space, so deep
+# trees mostly fit noise from inputs the model cannot see.
 XGB_PARAMS = dict(
-    n_estimators=200,
-    max_depth=6,
+    n_estimators=3000,
+    max_depth=3,
     learning_rate=0.1,
     random_state=RANDOM_STATE,
 )
+
+# voyage_time is distance / effective_speed_knots: exactly additive in log
+# space. Depth 2 rather than 1: stumps were >15% off for slow ships in a head
+# current, where effective speed is small and rows are few. reg:gamma fits on a log link, which weighs a short hop
+# and a round-the-world leg by relative error, and the saved model still
+# predicts in hours, so serving code needs no inverse transform.
+_TARGET_PARAM_OVERRIDES: dict[str, dict] = {
+    "voyage_time": dict(objective="reg:gamma", max_depth=2, n_estimators=1500),
+}
+
+
+def model_params(target: str) -> dict:
+    """XGBoost parameters used to fit `target`."""
+    return {**XGB_PARAMS, **_TARGET_PARAM_OVERRIDES.get(target, {})}
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUTPUT_DIR = _REPO_ROOT / "data" / "models"
@@ -251,6 +254,8 @@ def processed_features_to_row(pf) -> list[float]:
         pf.cargo_tonnes,
         pf.cargo_utilization,
         pf.weather_severity,
+        pf.current_speed,
+        pf.effective_speed_knots,
         float(pf.vessel_type_container),
         float(pf.vessel_type_bulk_carrier),
         float(pf.vessel_type_tanker),
@@ -326,7 +331,7 @@ def train_and_save(count: int, seed: int, output_dir: Path) -> dict:
 
     Kept separate from the __main__ block so tests can run this at a small
     `count` against a tmp_path output_dir instead of re-running the full
-    5000-record training (or not testing this flow at all).
+    production-size training (or not testing this flow at all).
     """
     prepared = prepare_training_data(count=count, seed=seed)
     records = prepared["records"]
@@ -355,7 +360,7 @@ def train_and_save(count: int, seed: int, output_dir: Path) -> dict:
         # would be misleading.
         fit_target = np.log1p(y_train) if name in _LOG_TRANSFORMED_TARGETS else y_train
 
-        model = XGBRegressor(**XGB_PARAMS)
+        model = XGBRegressor(**model_params(name))
         model.fit(X_train, fit_target)
 
         raw_predictions = model.predict(X_test)
@@ -389,5 +394,5 @@ def _print_summary(results: dict) -> None:
 
 
 if __name__ == "__main__":
-    results = train_and_save(count=5000, seed=42, output_dir=DEFAULT_OUTPUT_DIR)
+    results = train_and_save(count=TRAINING_RECORD_COUNT, seed=42, output_dir=DEFAULT_OUTPUT_DIR)
     _print_summary(results)

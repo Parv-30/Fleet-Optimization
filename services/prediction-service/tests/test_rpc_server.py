@@ -22,6 +22,8 @@ VALID_FEATURES = {
     "cargo_tonnes": 40000.0,
     "cargo_utilization": 0.7,
     "weather_severity": 0.2,
+    "current_speed": 0.0,
+    "effective_speed_knots": 15.0,
     "vessel_type_container": 1,
     "vessel_type_bulk_carrier": 0,
     "vessel_type_tanker": 0,

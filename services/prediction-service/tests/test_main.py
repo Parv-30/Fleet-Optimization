@@ -15,6 +15,9 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 import app.main as main_module
+import json
+import numpy as np
+import xgboost as xgb
 from common.schemas import ProcessedFeatures
 
 client = TestClient(app)
@@ -26,6 +29,8 @@ VALID_FEATURES = {
     "cargo_tonnes": 40000.0,
     "cargo_utilization": 0.7,
     "weather_severity": 0.2,
+    "current_speed": 0.0,
+    "effective_speed_knots": 15.0,
     "vessel_type_container": 1,
     "vessel_type_bulk_carrier": 0,
     "vessel_type_tanker": 0,
@@ -172,6 +177,8 @@ class TestLowSpeedLngLongVoyageRegression:
         "cargo_tonnes": 11250.0,
         "cargo_utilization": 0.75,
         "weather_severity": 0.097,
+        "current_speed": 0.0,
+        "effective_speed_knots": 8.0,
         "vessel_type_container": 0,
         "vessel_type_bulk_carrier": 0,
         "vessel_type_tanker": 0,
@@ -258,3 +265,29 @@ class TestFloorPrediction:
         body = response.json()
         assert body["fuel_consumption"] == main_module._MIN_PLAUSIBLE_FUEL_CONSUMPTION
         assert body["fuel_consumption"] != 0.0
+
+
+class TestStaleModelArtifacts:
+    """Models trained for a different feature row must refuse to load rather
+    than return numbers built from the wrong columns."""
+
+    def test_rejects_an_outdated_feature_column_file(self, monkeypatch, tmp_path):
+        from app import main as main_module
+
+        old_columns = [
+            c for c in main_module.SERVING_COLUMNS
+            if c not in ("current_speed", "effective_speed_knots")
+        ]
+        (tmp_path / "feature_columns.json").write_text(json.dumps(old_columns))
+        monkeypatch.setattr(main_module, "MODELS_DIR", tmp_path)
+
+        with pytest.raises(RuntimeError, match="train.py"):
+            main_module._load_feature_columns()
+
+    def test_rejects_a_model_with_a_different_feature_count(self):
+        from app import main as main_module
+
+        booster = xgb.train({}, xgb.DMatrix(np.zeros((4, 18)), label=np.arange(4.0)), num_boost_round=1)
+
+        with pytest.raises(RuntimeError, match="train.py"):
+            main_module._check_feature_count({"voyage_time": booster}, main_module._feature_columns)

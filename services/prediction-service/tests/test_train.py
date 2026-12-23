@@ -1,18 +1,24 @@
 """Tests for train.py's core logic: row-building in isolation, plus a small
 end-to-end training run at a tiny record count so it stays fast (a full
-5000-record run belongs in `python train.py`, not in the test suite)."""
+production-size run belongs in `python train.py`, not in the test suite)."""
 
 from __future__ import annotations
 
+import itertools
 import json
 
 import numpy as np
 from xgboost import XGBRegressor
 
-from common.schemas import ProcessedFeatures
+from app import main as serving
+from app.physics_model import compute_physics_labels
+from common.schemas import FuelType, ProcessedFeatures, VesselType, VoyageRequest
 from train import (
     FEATURE_COLUMNS,
+    _feature_pipeline_module,
     _LOG_TRANSFORMED_TARGETS,
+    TRAINING_RECORD_COUNT,
+    model_params,
     prepare_training_data,
     processed_features_to_row,
     train_and_save,
@@ -21,7 +27,7 @@ from train import (
 
 def _make_processed_features(
     distance_km, speed_knots, speed_cubed, cargo_tonnes, cargo_utilization, weather_severity,
-    vessel_type="vessel_type_container", fuel_type="fuel_type_hfo",
+    current_speed=0.0, vessel_type="vessel_type_container", fuel_type="fuel_type_hfo",
 ) -> ProcessedFeatures:
     """Build a ProcessedFeatures with all one-hot fields defaulted to 0
     except the one named vessel_type/fuel_type field, which is set to 1."""
@@ -50,6 +56,8 @@ def _make_processed_features(
         cargo_tonnes=cargo_tonnes,
         cargo_utilization=cargo_utilization,
         weather_severity=weather_severity,
+        current_speed=current_speed,
+        effective_speed_knots=speed_knots + current_speed,
         **vessel_fields,
         **fuel_fields,
     )
@@ -68,7 +76,7 @@ class TestProcessedFeaturesToRow:
             fuel_type="fuel_type_lng",
         )
         row = processed_features_to_row(pf)
-        assert len(row) == len(FEATURE_COLUMNS) == 18
+        assert len(row) == len(FEATURE_COLUMNS) == 20
 
     def test_values_in_documented_order(self):
         pf = _make_processed_features(
@@ -78,17 +86,33 @@ class TestProcessedFeaturesToRow:
             cargo_tonnes=20000.0,
             cargo_utilization=0.5,
             weather_severity=0.1,
+            current_speed=-1.5,
             vessel_type="vessel_type_ro_ro",
             fuel_type="fuel_type_hydrogen",
         )
         row = processed_features_to_row(pf)
         assert row == [
-            1000.0, 15.0, 3375.0, 20000.0, 0.5, 0.1,
+            1000.0, 15.0, 3375.0, 20000.0, 0.5, 0.1, -1.5, 13.5,
             # vessel_type one-hot: container, bulk_carrier, tanker, ro_ro, general_cargo
             0.0, 0.0, 0.0, 1.0, 0.0,
             # fuel_type one-hot: hfo, diesel, lng, methanol, hydrogen, ammonia, shore_power
             0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
         ]
+
+    def test_serving_builds_the_same_row_as_training(self):
+        pf = _make_processed_features(
+            distance_km=1000.0,
+            speed_knots=15.0,
+            speed_cubed=3375.0,
+            cargo_tonnes=20000.0,
+            cargo_utilization=0.5,
+            weather_severity=0.1,
+            current_speed=2.5,
+        )
+        assert set(serving.SERVING_COLUMNS) == set(FEATURE_COLUMNS)
+        by_name = dict(zip(FEATURE_COLUMNS, processed_features_to_row(pf)))
+        served = serving.processed_features_to_row(pf)
+        assert served == [by_name[column] for column in serving._feature_columns]
 
     def test_encoded_fields_are_floats(self):
         pf = _make_processed_features(
@@ -102,7 +126,7 @@ class TestProcessedFeaturesToRow:
             fuel_type="fuel_type_ammonia",
         )
         row = processed_features_to_row(pf)
-        assert all(isinstance(v, float) for v in row[6:])
+        assert all(isinstance(v, float) for v in row[8:])
 
 
 class TestTrainAndSave:
@@ -147,7 +171,7 @@ class TestTrainAndSave:
         # guarantee the raw model doesn't (and isn't expected to) provide.
         sample_row = np.zeros((1, len(FEATURE_COLUMNS)))
         sample_row[0] = [
-            3000.0, 16.0, 4096.0, 30000.0, 0.6, 0.2,
+            3000.0, 16.0, 4096.0, 30000.0, 0.6, 0.2, 0.0, 16.0,
             0.0, 1.0, 0.0, 0.0, 0.0,  # vessel_type one-hot: bulk_carrier
             0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,  # fuel_type one-hot: none set (edge case, still valid input shape)
         ]
@@ -210,7 +234,7 @@ class TestLowSpeedLngLongVoyageRegression:
     original-scale prediction structurally impossible.
 
     This test trains at the SAME count/seed train.py's own `__main__` block
-    uses (5000/42) -- not a smaller count -- because the whole point is to
+    uses (TRAINING_RECORD_COUNT/42) -- not a smaller count -- because the whole point is to
     reproduce the real production training conditions the bug was found
     under; a smaller synthetic dataset would not exercise the same
     low-speed x LNG x long-distance sparsity this bug depends on. It is
@@ -226,16 +250,16 @@ class TestLowSpeedLngLongVoyageRegression:
 
         from app.physics_model import compute_physics_labels
         from common.schemas import FuelType, VesselType, VoyageRequest
-        from train import RANDOM_STATE, XGB_PARAMS
+        from train import model_params
 
-        prepared = prepare_training_data(count=5000, seed=42)
+        prepared = prepare_training_data(count=TRAINING_RECORD_COUNT, seed=42)
         X, targets = prepared["X"], prepared["targets"]
         train_idx = prepared["train_idx"]
 
         models = {}
         for name, y in targets.items():
             fit_target = np.log1p(y[train_idx]) if name in _LOG_TRANSFORMED_TARGETS else y[train_idx]
-            model = XGBRegressor(**XGB_PARAMS)
+            model = XGBRegressor(**model_params(name))
             model.fit(X[train_idx], fit_target)
             models[name] = model
 
@@ -296,3 +320,46 @@ class TestLowSpeedLngLongVoyageRegression:
         # broad ballpark, not off by 100x or negative" rather than an exact
         # match to the physics model.
         assert physics_label.fuel_consumption / 10 < fuel_pred < physics_label.fuel_consumption * 10
+
+
+class TestServedAccuracyAcrossInputs:
+    """voyage_time, as the serving code builds it, must track the physics
+    model for any route length, speed and current the app accepts."""
+
+    def test_voyage_time_within_15_percent_everywhere(self, tmp_path):
+        results = train_and_save(count=TRAINING_RECORD_COUNT, seed=42, output_dir=tmp_path)
+
+        requests = [
+            VoyageRequest(
+                vessel_id="PROBE",
+                vessel_type=vessel_type,
+                route_id="PROBE",
+                origin="A",
+                destination="B",
+                distance_km=distance_km,
+                cargo_tonnes=20000.0,
+                cargo_utilization=0.6,
+                speed_knots=speed_knots,
+                fuel_type=fuel_type,
+                wind_speed=5.0,
+                wave_height=1.0,
+                temperature=20.0,
+                current_speed=current_speed,
+            )
+            for distance_km, speed_knots, current_speed, vessel_type, fuel_type in itertools.product(
+                [200, 250, 400, 700, 1100, 2000, 3100, 4800, 7000, 9500, 12500, 15500, 19000, 22000, 25000],
+                [8.0, 9.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 23.0, 24.0],
+                [-3.0, -1.5, -0.5, 0.0, 0.5, 1.5, 3.0],
+                list(VesselType),
+                [FuelType.HFO, FuelType.LNG, FuelType.HYDROGEN],
+            )
+        ]
+        features = _feature_pipeline_module.FeaturePipeline().transform_batch(requests)
+        rows = np.array([serving.processed_features_to_row(pf) for pf in features])
+        expected = np.array([compute_physics_labels(r).voyage_time for r in requests])
+
+        # voyage_time is served as the model's raw output (see app/main.py).
+        predicted = results["models"]["voyage_time"].predict(rows)
+
+        errors = np.abs(predicted - expected) / expected
+        assert errors.max() <= 0.15, f"worst voyage_time error {errors.max():.1%}"

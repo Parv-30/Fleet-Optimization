@@ -91,10 +91,10 @@ logger = logging.getLogger(__name__)
 # targets under normal operation, not verified impossible for every
 # conceivable future input/retrain -- a monotone, honest claim is "this
 # should no longer trigger", not "this can never trigger again"; (2)
-# voyage_time is NOT log-transformed (see train.py's comment on why) and,
-# while it has never been observed to predict negative, it is still a plain
-# squared-error regression with no non-negativity guarantee, so a bare
-# `max(pred, 0.0)` clamp remains appropriate for it below. If this warning
+# voyage_time is NOT log-transformed here: train.py fits it with the
+# reg:gamma objective, whose log link is applied inside the booster, so
+# predictions come out in hours and are positive by construction. The bare
+# `max(pred, 0.0)` clamp below is kept only as a backstop. If this warning
 # ever fires again for fuel_consumption/operating_cost post-fix, that is a
 # real signal something is still wrong (e.g. a retrain that silently dropped
 # the log1p transform) and should be investigated, not silenced.
@@ -119,6 +119,11 @@ _MODEL_FILENAMES: dict[str, str] = {
 }
 
 
+# Every column processed_features_to_row can build. The trained artifacts must
+# list exactly these.
+SERVING_COLUMNS: tuple[str, ...] = tuple(ProcessedFeatures.model_fields)
+
+
 def _load_models() -> dict[str, xgb.Booster]:
     """Load all three trained boosters once, at import time.
 
@@ -138,11 +143,30 @@ def _load_models() -> dict[str, xgb.Booster]:
 
 def _load_feature_columns() -> list[str]:
     with open(MODELS_DIR / "feature_columns.json") as f:
-        return json.load(f)
+        columns = json.load(f)
+    if sorted(columns) != sorted(SERVING_COLUMNS):
+        raise RuntimeError(
+            f"{MODELS_DIR / 'feature_columns.json'} does not match this code's feature row "
+            f"(missing: {sorted(set(SERVING_COLUMNS) - set(columns))}, "
+            f"unknown: {sorted(set(columns) - set(SERVING_COLUMNS))}). "
+            "Retrain with `python train.py`."
+        )
+    return columns
+
+
+def _check_feature_count(models: dict[str, xgb.Booster], columns: list[str]) -> None:
+    """Catch a model file left over from a different feature row."""
+    for target, booster in models.items():
+        if booster.num_features() != len(columns):
+            raise RuntimeError(
+                f"{target} model expects {booster.num_features()} features, "
+                f"feature_columns.json lists {len(columns)}. Retrain with `python train.py`."
+            )
 
 
 _models = _load_models()
 _feature_columns = _load_feature_columns()
+_check_feature_count(_models, _feature_columns)
 
 app = FastAPI(title="Q-Fleet AI Prediction Service")
 
@@ -161,6 +185,8 @@ def processed_features_to_row(pf: ProcessedFeatures) -> list[float]:
         "cargo_tonnes": pf.cargo_tonnes,
         "cargo_utilization": pf.cargo_utilization,
         "weather_severity": pf.weather_severity,
+        "current_speed": pf.current_speed,
+        "effective_speed_knots": pf.effective_speed_knots,
         # One-hot vessel_type / fuel_type columns -- see ProcessedFeatures
         # in common/schemas.py and train.py's FEATURE_COLUMNS for why these
         # replaced a single ordinal int per category. Keyed by column name
