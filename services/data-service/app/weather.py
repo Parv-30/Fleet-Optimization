@@ -192,8 +192,12 @@ def fetch_weather_for_point(lat: float, lon: float) -> WeatherSample:
     return asyncio.run(fetch_weather_for_point_async(lat, lon))
 
 
+class UnknownViaError(ValueError):
+    """`via` matches none of the route options between the two ports."""
+
+
 async def fetch_weather_along_route_async(
-    origin: str, destination: str, spacing_km: float | None = None
+    origin: str, destination: str, spacing_km: float | None = None, via: str | None = None
 ) -> list[WeatherSample]:
     """Async entry point -- see fetch_weather_along_route (the sync
     wrapper) for the full docstring/error-handling contract. This is the
@@ -202,15 +206,21 @@ async def fetch_weather_along_route_async(
     fetch_weather_for_point_async above.
     """
     routes = compute_route(origin, destination)
-    primary_route = routes[0]
-    waypoints = sample_waypoints(primary_route.path, spacing_km=spacing_km or _default_spacing())
+    if via is None:
+        route = routes[0]
+    else:
+        route = next((r for r in routes if r.via == via), None)
+        if route is None:
+            available = ", ".join(repr(r.via) for r in routes)
+            raise UnknownViaError(f"Unknown via {via!r} for {origin} to {destination}. Available: {available}.")
+    waypoints = sample_waypoints(route.path, spacing_km=spacing_km or _default_spacing())
     async with httpx.AsyncClient() as client:
         tasks = [_fetch_weather_for_point_async(client, lat, lon) for lat, lon in waypoints]
         return list(await asyncio.gather(*tasks))
 
 
 def fetch_weather_along_route(
-    origin: str, destination: str, spacing_km: float | None = None
+    origin: str, destination: str, spacing_km: float | None = None, via: str | None = None
 ) -> list[WeatherSample]:
     """Real route (via compute_route) -> real geometrically-sampled
     waypoints along its actual path (via sample_waypoints, every ~500-
@@ -219,20 +229,19 @@ def fetch_weather_along_route(
     each waypoint needs 2 HTTP round trips and a route can have 10+
     waypoints.
 
-    Uses the FIRST route option compute_route() returns (the default/
-    primary route) when more than one is available (e.g. Suez vs. Cape) --
-    weather is sampled along the route a voyage would actually take, and
-    picking one option to sample is simpler and clearer than blending
-    weather across two geometrically very different paths. Raises
-    whatever compute_route() raises (UnknownPortError, RoutingError) for
-    invalid origin/destination input.
+    Samples the route option whose `via` matches, or the FIRST option
+    compute_route() returns (the default/primary route) when `via` is not
+    given -- one path rather than a blend of two geometrically very
+    different ones. Raises UnknownViaError for a `via` matching no option,
+    and whatever compute_route() raises (UnknownPortError, RoutingError)
+    for invalid origin/destination input.
 
     SYNCHRONOUS wrapper (via asyncio.run) -- see fetch_weather_for_point's
     docstring for why this must not be called from inside an already-
     running event loop (use fetch_weather_along_route_async there
     instead, as app/main.py's /weather endpoint does).
     """
-    return asyncio.run(fetch_weather_along_route_async(origin, destination, spacing_km))
+    return asyncio.run(fetch_weather_along_route_async(origin, destination, spacing_km, via))
 
 
 def _default_spacing() -> float:

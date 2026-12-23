@@ -10,6 +10,7 @@ other services/UIs can look up real distances instead of hardcoding them.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from dataclasses import asdict
@@ -19,13 +20,26 @@ from fastapi import FastAPI, HTTPException, Query
 from app.feature_pipeline import FeaturePipeline
 from app.port_catalog import UnknownPortError, list_ports
 from app.routing import RoutingError, compute_route
-from app.weather import fetch_weather_along_route_async
+from app.weather import UnknownViaError, fetch_weather_along_route_async
 from common.schemas import ProcessedFeatures, VoyageRequest, WeatherSample
 
+def _processed_records_path() -> Path:
+    """PROCESSED_RECORDS_PATH if set, else data/processed/voyages.parquet
+    under the root this service runs from."""
+    override = os.environ.get("PROCESSED_RECORDS_PATH")
+    if override:
+        return Path(override)
+    app_dir = Path(__file__).resolve().parent
+    service_dir = app_dir.parent
+    # In the repo the service is <root>/services/data-service; in the Docker
+    # image (see Dockerfile) app/ sits directly under the root, /srv.
+    root = service_dir.parents[1] if service_dir.name == "data-service" else service_dir
+    return root / "data" / "processed" / "voyages.parquet"
+
+
 # Expected location of the processed/engineered dataset once the ingestion
-# pipeline lands. One-line fix here (path + read call) once that file format
-# is settled — until then /records degrades gracefully to an empty list.
-PROCESSED_RECORDS_PATH = Path("D:/sih/data/processed/voyages.parquet")
+# pipeline lands. Until then /records degrades gracefully to an empty list.
+PROCESSED_RECORDS_PATH = _processed_records_path()
 
 # FeaturePipeline is stateless and cheap to construct, but there is no reason
 # to rebuild it on every request — a single module-level instance, created at
@@ -115,6 +129,7 @@ async def get_routes(
 async def get_weather(
     origin: str = Query(...),
     destination: str = Query(...),
+    via: str | None = Query(default=None),
 ) -> list[WeatherSample]:
     """Real live weather (Open-Meteo forecast + marine APIs) sampled at
     real waypoints along the actual computed route between two known
@@ -123,10 +138,13 @@ async def get_weather(
     forecast. Feeds optimization-service's optimizer (via
     summarize_weather_for_optimizer) and is exposed here as-is for a
     future frontend route-weather visualization.
+
+    `via` picks which /routes option to sample (its `via` value); without
+    it the first option is sampled.
     """
     try:
-        return await fetch_weather_along_route_async(origin, destination)
-    except UnknownPortError as exc:
+        return await fetch_weather_along_route_async(origin, destination, via=via)
+    except (UnknownPortError, UnknownViaError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RoutingError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

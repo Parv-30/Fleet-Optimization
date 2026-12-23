@@ -53,6 +53,10 @@ _MAX_WIND_SPEED = 40.0  # m/s, ~ Beaufort 12
 _MAX_WAVE_HEIGHT = 14.0  # meters, phenomenal sea state
 _MAX_CURRENT_SPEED = 5.0  # knots
 
+# A head current cannot stall or reverse a voyage: speed over ground is floored
+# at this share of ship speed, as in prediction-service's physics model.
+_MIN_EFFECTIVE_SPEED_FRACTION = 0.1
+
 
 class FeaturePipeline:
     """Reusable transform from a single VoyageRequest (or a batch) into the
@@ -72,6 +76,11 @@ class FeaturePipeline:
             cargo_tonnes=request.cargo_tonnes,
             cargo_utilization=request.cargo_utilization,
             weather_severity=self._weather_severity(request),
+            current_speed=request.current_speed,
+            effective_speed_knots=max(
+                request.speed_knots + request.current_speed,
+                _MIN_EFFECTIVE_SPEED_FRACTION * request.speed_knots,
+            ),
             **vessel_onehot,
             **fuel_onehot,
         )

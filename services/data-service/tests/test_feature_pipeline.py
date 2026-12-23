@@ -135,3 +135,26 @@ class TestFeaturePipeline:
     def test_rejects_cargo_utilization_out_of_range(self):
         with pytest.raises(Exception):
             make_request(cargo_utilization=1.5)
+
+
+class TestSignedCurrent:
+    def _features(self, speed_knots, current_speed):
+        request = VoyageRequest(
+            vessel_id="V1", vessel_type=VesselType.CONTAINER, route_id="R1",
+            origin="A", destination="B", distance_km=1000.0, cargo_tonnes=1000.0,
+            cargo_utilization=0.5, speed_knots=speed_knots, fuel_type=FuelType.HFO,
+            wind_speed=5.0, wave_height=1.0, temperature=20.0, current_speed=current_speed,
+        )
+        return FeaturePipeline().transform(request)
+
+    def test_keeps_the_sign_of_the_current(self):
+        assert self._features(14.0, -2.0).current_speed == -2.0
+        assert self._features(14.0, 2.0).current_speed == 2.0
+
+    def test_effective_speed_adds_following_and_subtracts_head_current(self):
+        assert self._features(14.0, 2.0).effective_speed_knots == 16.0
+        assert self._features(14.0, -2.0).effective_speed_knots == 12.0
+
+    def test_effective_speed_never_stalls(self):
+        # Same floor as prediction-service's physics model: 10% of ship speed.
+        assert self._features(2.0, -3.0).effective_speed_knots == pytest.approx(0.2)

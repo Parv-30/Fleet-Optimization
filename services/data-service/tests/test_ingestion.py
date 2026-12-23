@@ -162,24 +162,20 @@ class TestGenerateSyntheticRecords:
         for r in records:
             assert 0.0 <= r.cargo_tonnes <= 2000.0
 
-    def test_distance_km_comes_from_real_route_computation(self):
-        # Real distances now come from app.routing.compute_route for the
-        # real _SAMPLE_ROUTES port pairs, not an independent random draw --
-        # every generated distance must match one of those real, precomputed
-        # values exactly rather than falling somewhere in a continuous range.
-        from app.ingestion import _ROUTE_DISTANCES_KM
+    def test_distances_cover_short_sea_to_round_the_world(self):
+        # Tree models cannot extrapolate, so the training data must cover
+        # (and slightly overshoot) every distance a real request can carry.
+        records = generate_synthetic_records(count=5000, seed=11)
+        distances = sorted(r.distance_km for r in records)
+        assert distances[0] <= 200.0
+        assert distances[-1] >= 25000.0
 
-        real_distances = set(_ROUTE_DISTANCES_KM.values())
-        records = generate_synthetic_records(count=300, seed=11)
-        for r in records:
-            assert r.distance_km in real_distances
-
-    def test_distance_km_matches_origin_destination_pair(self):
-        from app.ingestion import _ROUTE_DISTANCES_KM
-
-        records = generate_synthetic_records(count=300, seed=11)
-        for r in records:
-            assert r.distance_km == _ROUTE_DISTANCES_KM[(r.origin, r.destination)]
+    def test_distances_have_no_large_gaps(self):
+        # Ratio between neighbouring distances stays small, so no band of
+        # route lengths is left for the model to guess at.
+        records = generate_synthetic_records(count=5000, seed=11)
+        distances = sorted(r.distance_km for r in records if 200.0 <= r.distance_km <= 25000.0)
+        assert max(b / a for a, b in zip(distances, distances[1:])) < 1.05
 
     def test_never_generates_shore_power_as_a_propulsion_fuel(self):
         # FuelType.SHORE_POWER cannot propel a voyage leg (a vessel only

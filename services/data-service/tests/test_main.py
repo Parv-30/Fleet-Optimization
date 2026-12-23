@@ -1,9 +1,12 @@
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app import main
 from app.main import app
+from app.routing import sample_waypoints
 from common.schemas import FuelType, VesselType
 
 client = TestClient(app)
@@ -218,3 +221,49 @@ class TestWeather:
         with patch("httpx.AsyncClient.get", new=self._fake_get):
             response = client.get("/weather", params={"origin": "Mumbai", "destination": "Mumbai"})
         assert response.status_code == 400
+
+
+class TestWeatherVia:
+    def _get(self, via=None):
+        params = {"origin": "Mumbai", "destination": "Rotterdam"}
+        if via is not None:
+            params["via"] = via
+        with patch("httpx.AsyncClient.get", new=TestWeather._fake_get):
+            return client.get("/weather", params=params)
+
+    def test_via_samples_that_options_path(self):
+        options = client.get("/routes", params={"origin": "Mumbai", "destination": "Rotterdam"}).json()
+        for option in options:
+            body = self._get(option["via"]).json()
+            expected = sample_waypoints(option["path"])
+            assert [(s["lat"], s["lon"]) for s in body] == [tuple(p) for p in expected]
+
+    def test_without_via_samples_the_default_option(self):
+        options = client.get("/routes", params={"origin": "Mumbai", "destination": "Rotterdam"}).json()
+        assert self._get().json() == self._get(options[0]["via"]).json()
+        assert self._get().json() != self._get(options[1]["via"]).json()
+
+    def test_unknown_via_returns_404(self):
+        response = self._get("Panama")
+        assert response.status_code == 404
+        assert "Panama" in response.json()["detail"]
+
+
+class TestProcessedRecordsPath:
+    def test_default_is_under_the_repo_root(self, monkeypatch):
+        monkeypatch.delenv("PROCESSED_RECORDS_PATH", raising=False)
+        repo_root = Path(__file__).resolve().parents[3]
+        assert main._processed_records_path() == repo_root / "data" / "processed" / "voyages.parquet"
+
+    def test_environment_variable_overrides_default(self, monkeypatch, tmp_path):
+        target = tmp_path / "other.parquet"
+        monkeypatch.setenv("PROCESSED_RECORDS_PATH", str(target))
+        assert main._processed_records_path() == target
+
+    def test_docker_layout_resolves_to_the_workdir(self, monkeypatch, tmp_path):
+        # The Dockerfile copies the service to /srv/app, with no
+        # services/data-service levels above it.
+        monkeypatch.delenv("PROCESSED_RECORDS_PATH", raising=False)
+        monkeypatch.setattr(main, "__file__", "/srv/app/main.py")
+        expected = Path("/srv").resolve() / "data" / "processed" / "voyages.parquet"
+        assert main._processed_records_path() == expected

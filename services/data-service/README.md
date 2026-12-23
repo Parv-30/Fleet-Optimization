@@ -15,7 +15,7 @@ paid AIS/noon-report data). Given that, `app/ingestion.py` uses:
    ships, scraped from vesselfinder.com) to calibrate cargo-tonnage ranges
    per vessel type.
 2. **A synthetic generator** for everything no free dataset provides jointly
-   — route distance, speed, numeric weather, cargo utilization per leg — but
+   — route length, speed, numeric weather, cargo utilization per leg — but
    built physics-plausibly and bounded by those real per-type cargo ranges,
    rather than picked from arbitrary constants.
 
@@ -77,12 +77,17 @@ present) — this is what calibrates the synthetic generator below.
 
 ### Synthetic weather/route/cargo generator
 
-Route distance, speed, numeric weather, and per-leg cargo utilization aren't
+Route length, speed, numeric weather, and per-leg cargo utilization aren't
 jointly available in any free dataset, so `generate_synthetic_records`
 fabricates them: wind speed 0-25 m/s, wave height 0-6m typically with a 5%
 chance of a "storm" leg up to 10m, temperature -5 to 40°C, current speed -3
 to 3 knots (signed) — while cargo tonnage per vessel type is bounded by the
 real dwt ranges above rather than one flat range for every type.
+
+Route length is drawn log-uniformly from 150 to 28,000 km. The models are
+tree-based and only predict well at distances they were trained near, so the
+generator covers the whole span instead of a fixed list of port pairs.
+Synthetic rows therefore carry `SYNTHETIC` as origin and destination.
 
 Run standalone to write a CSV for quick inspection:
 
@@ -98,6 +103,12 @@ set:
 from app.ingestion import generate_synthetic_records
 records = generate_synthetic_records(count=800, seed=42)  # reproducible, calibrated against real dwt data
 ```
+
+## Configuration
+
+| Environment variable | Default | Purpose |
+|---|---|---|
+| `PROCESSED_RECORDS_PATH` | `data/processed/voyages.parquet` under the repo root (`/srv` in Docker) | File served by `GET /records` |
 
 ## Running tests
 

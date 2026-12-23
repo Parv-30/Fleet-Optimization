@@ -126,12 +126,19 @@ class OptimizationConstraints(BaseModel):
     since compute_route() needs both ends -- the route dimension stays
     fully open.
 
+    route_via picks one of the options found for origin+destination by its
+    exact RouteOption.via value. It only applies when both are given; a value
+    matching no option is rejected (HTTP 422 from POST /optimize).
+
     --- cargo_tonnes ---------------------------------------------------------
     A single hard value (not a range), matching "cargo" being one input in
     the architecture diagram -- this is not a QPSO search dimension at all
     (QPSO doesn't search over cargo), it directly overrides the
     _ASSUMED_CARGO_UTILIZATION-derived cargo_tonnes used to build each
-    candidate's VoyageRequest (see optimizer.py).
+    candidate's VoyageRequest (see optimizer.py). It also filters the vessel
+    dimension: a vessel whose capacity is below cargo_tonnes is never
+    proposed, even when vessel_id/vessel_type asks for it; if no vessel
+    qualifies the request is rejected (HTTP 422 from POST /optimize).
 
     --- Speed: speed_knots vs. speed_min/max_knots --------------------------
     speed_knots is "I want exactly this speed" (pins the continuous speed
@@ -185,6 +192,7 @@ class OptimizationConstraints(BaseModel):
     origin: str | None = None
     destination: str | None = None
     route_id: str | None = None
+    route_via: str | None = None
 
     # --- Cargo ---
     cargo_tonnes: float | None = Field(default=None, ge=0)
@@ -269,6 +277,11 @@ class ProcessedFeatures(BaseModel):
     cargo_tonnes: float
     cargo_utilization: float
     weather_severity: float = Field(ge=0, le=1)
+    # weather_severity only carries the current's magnitude, so the sign needs
+    # its own feature. Both fields are required on purpose: a producer that
+    # predates them must fail validation, not be read as "no current".
+    current_speed: float = Field(description="knots, signed: + following, - head")
+    effective_speed_knots: float = Field(gt=0, description="speed over ground")
 
     # One-hot encoded categorical features, one flat 0/1 field per enum
     # member (exactly one member of each group is 1 per record). Both

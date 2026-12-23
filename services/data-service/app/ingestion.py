@@ -8,14 +8,13 @@ Two sources feed the pipeline:
    synthetic generator's per-vessel-type dwt/length distributions against
    real ships instead of arbitrary constants.
 2. A physics-plausible synthetic generator -- ``generate_synthetic_records``
-   -- for everything neither Kaggle dataset actually contains: speed,
-   numeric weather, cargo utilization per leg, and delivery deadlines.
-   Route distance is NOT fabricated -- it is computed for real via
-   ``app.routing.compute_route`` (searoute sea-lane distances) for a small
-   set of real named port pairs. Real AIS/weather feeds joined to
-   voyage-level cargo/fuel data are not publicly available for free; this is
-   expected, not a shortcut -- see the "Data sourcing" note in the README
-   for the reasoning.
+   -- for everything neither Kaggle dataset actually contains: route length,
+   speed, numeric weather, cargo utilization per leg, and delivery deadlines.
+   Route distance is sampled across the whole span of real sea routes rather
+   than taken from named port pairs (see the comment above
+   ``_DISTANCE_KM_RANGE``). Real AIS/weather feeds joined to voyage-level
+   cargo/fuel data are not publicly available for free; this is expected, not
+   a shortcut -- see the "Data sourcing" note in the README for the reasoning.
 
 Kaggle's "Ship Fuel Consumption & CO2 Emissions Analysis" dataset was
 evaluated and deliberately NOT wired in as an ingestion source: its own
@@ -37,6 +36,7 @@ a ``LoadResult`` so callers can see how many rows were skipped and why.
 
 from __future__ import annotations
 
+import math
 import random
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,7 +44,6 @@ from pathlib import Path
 import pandas as pd
 from pydantic import ValidationError
 
-from app.routing import compute_route
 from common.schemas import FuelType, VesselType, VoyageRequest
 
 # Repo-root-relative default location for user-provided CSVs. This file lives
@@ -199,6 +198,12 @@ def load_global_cargo_ships_csv(path: str | Path | None = None) -> LoadResult:
     return result
 
 
+def _vessel_type_value(raw: object) -> str | None:
+    """VesselType value for a raw CSV label, or None if it isn't recognised."""
+    vessel_type = _normalize_enum(raw, _VESSEL_TYPE_ALIASES, None)
+    return None if vessel_type is None else vessel_type.value
+
+
 def load_vessel_type_dwt_stats(path: str | Path | None = None) -> dict[VesselType, tuple[float, float]]:
     """Derive a (min, max) deadweight range per VesselType from the real
     Global Cargo Ships CSV, for calibrating the synthetic generator.
@@ -218,9 +223,10 @@ def load_vessel_type_dwt_stats(path: str | Path | None = None) -> dict[VesselTyp
     # Compare on the enum's underlying string value, not the enum member
     # itself -- pandas' vectorized `Series == member` does not reliably
     # dispatch to `str, Enum`'s equality when boxed as an object column.
-    df["_vessel_type"] = df[colmap["vessel_type"]].apply(
-        lambda v: _normalize_enum(v, _VESSEL_TYPE_ALIASES, None)
-    ).apply(lambda vt: vt.value if vt is not None else None)
+    # The member must be reduced to its value within a single apply: pandas 3
+    # infers a string column from `str, Enum` results, so a second pass would
+    # receive plain strings (and NaN) instead of enum members.
+    df["_vessel_type"] = df[colmap["vessel_type"]].apply(_vessel_type_value)
     for vessel_type in VesselType:
         subset = df[df["_vessel_type"] == vessel_type.value][colmap["deadweight"]].dropna()
         if len(subset) >= 2:
@@ -267,16 +273,7 @@ _FUEL_CO2_REFERENCE_NOTES = (
 # fields are still fabricated with bounded, physics-plausible randomization,
 # while vessel_type -> cargo_tonnes ranges are calibrated against the real
 # Global Cargo Ships dwt distribution via ``load_vessel_type_dwt_stats``
-# rather than picked arbitrarily. Route distance, however, is NOT random:
-# it is computed for real from ``_SAMPLE_ROUTES`` port pairs via
-# ``app.routing.compute_route`` (real searoute sea-lane distances -- see
-# that module's docstring for the "not navigational-grade" caveat), so
-# training records carry a real distance for a real named route rather than
-# an arbitrary number drawn independently of the origin/destination. Where
-# a route has both a Suez and a Cape option, the default (first / shortest)
-# option's distance is used as the single representative distance for
-# training-label purposes -- choosing between them is an optimizer-time
-# decision (sub-phase D), not a training-data concern.
+# rather than picked arbitrarily.
 
 _WIND_SPEED_RANGE = (0.0, 25.0)  # m/s
 _WAVE_HEIGHT_TYPICAL_RANGE = (0.0, 6.0)  # meters, calm-to-rough seas
@@ -308,45 +305,36 @@ _SLOW_STEAMING_BETA_ALPHA = 2.0
 _SLOW_STEAMING_BETA_BETA = 5.0
 
 
+# Share of legs drawn uniformly over the whole speed range instead. The Beta
+# draw alone leaves almost no rows above ~20 kn, yet users can ask for up to
+# 24 kn and the tree models cannot extrapolate.
+_UNIFORM_SPEED_SHARE = 0.3
+
+
 def _sample_speed_knots(rng: random.Random) -> float:
     """Sample one voyage speed (knots), biased toward the lower half of
     _SPEED_KNOTS_RANGE to reflect real-world slow-steaming prevalence (see
-    the comment above _SLOW_STEAMING_BETA_ALPHA)."""
+    the comment above _SLOW_STEAMING_BETA_ALPHA), with a uniform share so
+    high speeds are still well covered."""
+    if rng.random() < _UNIFORM_SPEED_SHARE:
+        return rng.uniform(*_SPEED_KNOTS_RANGE)
     unit_interval_sample = rng.betavariate(_SLOW_STEAMING_BETA_ALPHA, _SLOW_STEAMING_BETA_BETA)
     speed_min, speed_max = _SPEED_KNOTS_RANGE
     return speed_min + unit_interval_sample * (speed_max - speed_min)
 
-# Real port pairs (names must exist in app.port_catalog.PORT_CATALOG),
-# spanning the same major-trade-lane variety the old hardcoded name pairs
-# gestured at, but now backed by real computed distances instead of a
-# uniform random number.
-_SAMPLE_ROUTES = [
-    ("Mumbai", "Singapore"),
-    ("Rotterdam", "New York"),
-    ("Shanghai", "Los Angeles"),
-    ("Singapore", "Dubai"),
-    ("Santos", "Rotterdam"),
-    ("Busan", "Vancouver"),
-]
+# Route length is drawn log-uniformly over this range instead of from a list
+# of port pairs: the tree models trained on these records cannot extrapolate
+# or interpolate across wide gaps, so a handful of named routes left every
+# other distance badly mispredicted. Real requests span roughly 200 km
+# (short sea) to 25,000 km (the longest sea routes); the range overshoots
+# both ends so those edges are not the edges of the training data.
+# Log-uniform gives short and long routes the same relative resolution.
+_DISTANCE_KM_RANGE = (150.0, 28000.0)
 
 
-def _representative_distance_km(origin: str, destination: str) -> float:
-    """The single real distance (km) used to label a synthetic route leg.
-
-    Uses the default/shortest ``compute_route`` option -- when a Suez vs.
-    Cape choice exists, that choice belongs to the optimizer (sub-phase D),
-    not the training generator, which just needs one plausible number per
-    route pair.
-    """
-    return compute_route(origin, destination)[0].distance_km
-
-
-# Precomputed once per process at import time (not per-record) since
-# ``compute_route`` already caches internally, and there are only as many
-# distinct pairs as ``_SAMPLE_ROUTES`` entries.
-_ROUTE_DISTANCES_KM: dict[tuple[str, str], float] = {
-    pair: _representative_distance_km(*pair) for pair in _SAMPLE_ROUTES
-}
+def _sample_distance_km(rng: random.Random) -> float:
+    low, high = _DISTANCE_KM_RANGE
+    return round(math.exp(rng.uniform(math.log(low), math.log(high))), 1)
 
 
 def generate_synthetic_records(
@@ -394,8 +382,7 @@ def generate_synthetic_records(
 
     records: list[VoyageRequest] = []
     for i in range(count):
-        origin, destination = rng.choice(_SAMPLE_ROUTES)
-        distance_km = _ROUTE_DISTANCES_KM[(origin, destination)]
+        distance_km = _sample_distance_km(rng)
         is_storm = rng.random() < _STORM_PROBABILITY
         wave_range = _WAVE_HEIGHT_STORM_RANGE if is_storm else _WAVE_HEIGHT_TYPICAL_RANGE
 
@@ -408,8 +395,9 @@ def generate_synthetic_records(
             vessel_id=f"SYN-{i:05d}",
             vessel_type=vessel_type,
             route_id=f"SYN-ROUTE-{i:05d}",
-            origin=origin,
-            destination=destination,
+            # A synthetic leg has no real ports; only its length matters.
+            origin="SYNTHETIC",
+            destination="SYNTHETIC",
             distance_km=distance_km,
             cargo_tonnes=cargo_tonnes,
             cargo_utilization=cargo_utilization,
