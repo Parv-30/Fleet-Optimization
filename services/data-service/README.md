@@ -11,12 +11,13 @@ telemetry jointly covering route, speed, cargo, weather, and fuel, which
 turns out to be unavailable for free anywhere (it's normally proprietary or
 paid AIS/noon-report data). Given that, `app/ingestion.py` uses:
 
-1. **Real vessel specifications** from the Global Cargo Ships dataset (real
+1. **Vessel specifications** from the Global Cargo Ships dataset (real
    ships, scraped from vesselfinder.com) to calibrate cargo-tonnage ranges
-   per vessel type.
+   per vessel type, **if you add the file**. The Kaggle CSV is not in this
+   repository, so by default built-in ranges are used instead.
 2. **A synthetic generator** for everything no free dataset provides jointly
    — route length, speed, numeric weather, cargo utilization per leg — but
-   built physics-plausibly and bounded by those real per-type cargo ranges,
+   built physics-plausibly and bounded by those per-type cargo ranges,
    rather than picked from arbitrary constants.
 
 This is a "hybrid" approach in spirit, but since even the fuel/CO2 dataset
@@ -38,10 +39,10 @@ would have been actively misleading. Its rough fuel-per-km magnitudes are
 kept as a plausibility reference in `_FUEL_CO2_REFERENCE_NOTES` in
 `app/ingestion.py` — never ingested as rows.
 
-### Kaggle "Global Cargo Ships Dataset" — real vessel specs, used
+### Kaggle "Global Cargo Ships Dataset" — real vessel specs, used if present (not in the repo)
 
 Drop the CSV at **`data/raw/global_cargo_ships.csv`** (relative to the repo
-root, i.e. `D:\sih\data\raw\global_cargo_ships.csv`; the "cleaned" file from
+root; use the "cleaned" file from
 the dataset's three CSVs). Load with:
 
 ```python
@@ -69,7 +70,7 @@ types with no equivalent in our enum (offshore support vessels, FSOs, cruise
 ships) fall back to `GENERAL_CARGO`. Rows missing/with non-positive
 deadweight are skipped.
 
-`load_vessel_type_dwt_stats()` derives a real (min, max) cargo-tonnage range
+`load_vessel_type_dwt_stats()` derives a (min, max) cargo-tonnage range
 per `VesselType` from this same file (falling back to
 `_FALLBACK_DWT_RANGES`, anchored to the dataset's own published aggregate
 histogram, for any type with fewer than 2 real rows or if the file isn't
@@ -82,7 +83,8 @@ jointly available in any free dataset, so `generate_synthetic_records`
 fabricates them: wind speed 0-25 m/s, wave height 0-6m typically with a 5%
 chance of a "storm" leg up to 10m, temperature -5 to 40°C, current speed -3
 to 3 knots (signed) — while cargo tonnage per vessel type is bounded by the
-real dwt ranges above rather than one flat range for every type.
+dwt ranges above (built-in unless you add the CSV) rather than one flat range
+for every type.
 
 Route length is drawn log-uniformly from 150 to 28,000 km. The models are
 tree-based and only predict well at distances they were trained near, so the
@@ -101,7 +103,7 @@ set:
 
 ```python
 from app.ingestion import generate_synthetic_records
-records = generate_synthetic_records(count=800, seed=42)  # reproducible, calibrated against real dwt data
+records = generate_synthetic_records(count=800, seed=42)  # reproducible; uses the CSV's dwt ranges if present
 ```
 
 ## Configuration

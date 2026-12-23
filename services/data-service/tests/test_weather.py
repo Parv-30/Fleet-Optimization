@@ -109,6 +109,21 @@ class TestSummarizeWeatherForOptimizer:
         result = summarize_weather_for_optimizer(samples)
         assert result["current_speed"] == 0.5
 
+    def test_errored_samples_are_left_out_of_the_average(self):
+        good = self._sample(wind_speed=20.0, wave_height=3.0, temperature=30.0)
+        failed = self._sample(wind_speed=8.0, wave_height=1.5, temperature=20.0).model_copy(
+            update={"error": "Open-Meteo request failed"}
+        )
+        result = summarize_weather_for_optimizer([failed, good])
+        assert result == {"wind_speed": 20.0, "wave_height": 3.0, "temperature": 30.0, "current_speed": 0.5}
+
+    def test_all_errored_samples_use_their_fallback_values(self):
+        failed = self._sample(wind_speed=8.0, wave_height=1.5, temperature=20.0).model_copy(
+            update={"error": "Open-Meteo request failed"}
+        )
+        result = summarize_weather_for_optimizer([failed, failed])
+        assert result == {"wind_speed": 8.0, "wave_height": 1.5, "temperature": 20.0, "current_speed": 0.5}
+
     def test_empty_list_raises_value_error(self):
         with pytest.raises(ValueError):
             summarize_weather_for_optimizer([])

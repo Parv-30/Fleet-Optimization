@@ -38,11 +38,16 @@ def summarize_weather_for_optimizer(samples: list[WeatherSample]) -> dict[str, f
     the same placeholder value -- see app/weather.py's module docstring's
     KNOWN GAP) -- returned as-is for clarity.
 
+    Samples carrying `error` hold placeholder values, so they are left out
+    unless every sample failed (matching the Plan page, which also averages
+    only the points it could read).
+
     Raises ValueError for an empty samples list (nothing to summarize).
     """
     if not samples:
         raise ValueError("summarize_weather_for_optimizer requires at least one WeatherSample")
 
+    samples = [s for s in samples if not s.error] or samples
     n = len(samples)
     return {
         "wind_speed": sum(s.current.wind_speed for s in samples) / n,
