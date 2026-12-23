@@ -19,8 +19,9 @@ The dev server starts on the default Vite port (usually `http://localhost:5173`)
 ## Configuration
 
 The API base URL is configured via the `VITE_API_BASE_URL` environment variable (see
-`.env.example`). Copy it to `.env.local` (already present for local dev) and point it at your
-running gateway instance — defaults to `http://localhost:8080`. Changing this is a one-line edit
+`.env.example`). Copy it to `.env.local` and point it at your
+running gateway instance — defaults to `http://localhost:8090` (where docker-compose maps the
+gateway). Changing this is a one-line edit
 to repoint the dashboard once the gateway service is available.
 
 ## Build

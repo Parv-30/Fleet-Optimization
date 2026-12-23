@@ -9,7 +9,7 @@ import type {
 } from './types';
 
 export const API_BASE_URL: string =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://localhost:8080';
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) || 'http://localhost:8090';
 
 /**
  * Sample response shape used only for local reference/testing.
@@ -91,6 +91,25 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * ": <reason>" from a FastAPI error body, or '' if there is none. `detail` is a
+ * string for HTTPException and a list of {msg} entries for validation errors.
+ */
+async function errorDetail(response: Response): Promise<string> {
+  try {
+    const detail = (await response.json())?.detail;
+    const text = Array.isArray(detail)
+      ? detail
+          .map((entry: { msg?: string } | null) => entry?.msg)
+          .filter(Boolean)
+          .join('; ')
+      : detail;
+    return text ? `: ${text}` : '';
+  } catch {
+    return '';
+  }
+}
+
 export async function runOptimization(
   request: OptimizationRequest,
   signal?: AbortSignal
@@ -113,13 +132,7 @@ export async function runOptimization(
   }
 
   if (!response.ok) {
-    let detail = '';
-    try {
-      const body = await response.json();
-      detail = body?.detail ? `: ${body.detail}` : '';
-    } catch {
-      // ignore body parse errors
-    }
+    const detail = await errorDetail(response);
     throw new ApiError(`Optimization request failed (HTTP ${response.status})${detail}`);
   }
 
@@ -159,13 +172,7 @@ export async function runBenchmark(
   }
 
   if (!response.ok) {
-    let detail = '';
-    try {
-      const body = await response.json();
-      detail = body?.detail ? `: ${body.detail}` : '';
-    } catch {
-      // ignore body parse errors
-    }
+    const detail = await errorDetail(response);
     throw new ApiError(`Benchmark request failed (HTTP ${response.status})${detail}`);
   }
 
@@ -184,7 +191,8 @@ export async function getPorts(signal?: AbortSignal): Promise<Port[]> {
   }
 
   if (!response.ok) {
-    throw new ApiError(`Failed to load port catalog (HTTP ${response.status})`);
+    const detail = await errorDetail(response);
+    throw new ApiError(`Failed to load port catalog (HTTP ${response.status})${detail}`);
   }
 
   return (await response.json()) as Port[];
@@ -212,13 +220,7 @@ export async function getRoutes(
   }
 
   if (!response.ok) {
-    let detail = '';
-    try {
-      const body = await response.json();
-      detail = body?.detail ? `: ${body.detail}` : '';
-    } catch {
-      // ignore body parse errors
-    }
+    const detail = await errorDetail(response);
     throw new ApiError(`Failed to load route options (HTTP ${response.status})${detail}`);
   }
 
@@ -236,11 +238,13 @@ export async function getRoutes(
 export async function getWeather(
   origin: string,
   destination: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  via?: string // a RouteOption.via; omitted means the default route
 ): Promise<WeatherSample[]> {
   let response: Response;
   try {
     const params = new URLSearchParams({ origin, destination });
+    if (via) params.set('via', via);
     response = await fetch(`${API_BASE_URL}/api/weather?${params.toString()}`, { signal });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
@@ -250,13 +254,7 @@ export async function getWeather(
   }
 
   if (!response.ok) {
-    let detail = '';
-    try {
-      const body = await response.json();
-      detail = body?.detail ? `: ${body.detail}` : '';
-    } catch {
-      // ignore body parse errors
-    }
+    const detail = await errorDetail(response);
     throw new ApiError(`Failed to load live weather (HTTP ${response.status})${detail}`);
   }
 

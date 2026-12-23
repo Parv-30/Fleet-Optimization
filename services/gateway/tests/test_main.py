@@ -188,6 +188,30 @@ def test_api_routes_proxies_origin_and_destination_query_params(monkeypatch):
     assert captured["params"] == {"origin": "Mumbai", "destination": "Amsterdam"}
 
 
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"origin": "Mumbai", "destination": "Amsterdam"},
+        {"origin": "Mumbai", "destination": "Amsterdam", "via": "Cape of Good Hope"},
+    ],
+)
+def test_api_weather_forwards_query_params_including_optional_via(monkeypatch, params):
+    captured = {}
+
+    async def fake_proxy_get(url, params):
+        captured["url"] = url
+        captured["params"] = params
+        return Response(content=b"[]", status_code=200, media_type="application/json")
+
+    monkeypatch.setattr(main_module, "_proxy_get", fake_proxy_get)
+
+    response = client.get("/api/weather", params=params)
+
+    assert response.status_code == 200
+    assert captured["url"] == main_module._PROXY_TARGETS["weather"]
+    assert captured["params"] == params
+
+
 def test_cors_headers_present_on_response(monkeypatch):
     async def fake_check(url):
         return "ok"

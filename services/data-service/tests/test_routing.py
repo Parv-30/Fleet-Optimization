@@ -1,7 +1,14 @@
 import pytest
 
 from app.port_catalog import PORT_CATALOG, UnknownPortError, get_port, list_ports
-from app.routing import RoutingError, _haversine_km, _route_cache, compute_route, sample_waypoints
+from app.routing import (
+    RoutingError,
+    _describe_passages,
+    _haversine_km,
+    _route_cache,
+    compute_route,
+    sample_waypoints,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -29,6 +36,19 @@ class TestPortCatalog:
     def test_unknown_port_raises_clear_error(self):
         with pytest.raises(UnknownPortError):
             get_port("Atlantis")
+
+
+# ---------------------------------------------------------------------------
+# RouteOption.via labels
+# ---------------------------------------------------------------------------
+class TestDescribePassages:
+    def test_label_does_not_depend_on_passage_order(self):
+        # searoute's passage order varies with the Python hash seed, while
+        # clients send `via` back to select a route after a restart.
+        passages = ["suez", "babalmandab", "gibraltar", "malacca"]
+        expected = "Bab-el-Mandeb Strait, Strait of Gibraltar, Strait of Malacca, Suez Canal"
+        assert _describe_passages(passages) == expected
+        assert _describe_passages(passages[::-1]) == expected
 
 
 # ---------------------------------------------------------------------------

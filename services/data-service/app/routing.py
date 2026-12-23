@@ -78,7 +78,9 @@ class RouteOption:
 def _describe_passages(passages: list[str]) -> str:
     if not passages:
         return "direct route (no major canal/strait chokepoint)"
-    return ", ".join(_PASSAGE_LABELS.get(p, p) for p in passages)
+    # Sorted: searoute's passage order varies with the Python hash seed, and
+    # `via` must be stable across restarts since clients send it back.
+    return ", ".join(sorted(_PASSAGE_LABELS.get(p, p) for p in passages))
 
 
 def _run_searoute(

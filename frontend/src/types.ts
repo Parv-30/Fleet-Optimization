@@ -155,6 +155,7 @@ export interface OptimizationConstraints {
   origin?: string | null;
   destination?: string | null;
   route_id?: string | null;
+  route_via?: string | null; // matches RouteOption.via; restricts the search to that option
 
   // Cargo
   cargo_tonnes?: number | null;

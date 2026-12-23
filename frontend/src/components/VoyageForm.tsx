@@ -99,6 +99,11 @@ type SpeedMode = 'open' | 'exact' | 'range';
 
 const SPEED_MIN = 8;
 const SPEED_MAX = 24;
+// Backend limits on the run settings.
+const MAX_ITERATIONS = 200;
+const MAX_SWARM_SIZE = 100;
+
+const clampInt = (value: number, max: number) => Math.min(Math.max(Math.round(value) || 1, 1), max);
 
 // DESIGN DECISION: two visual tiers instead of one repeated card style.
 //
@@ -325,13 +330,35 @@ export default function VoyageForm({
 
   // --- Weather ---
   const [weatherOverride, setWeatherOverride] = useState(false);
-  const [windSpeed, setWindSpeed] = useState<string>('');
-  const [waveHeight, setWaveHeight] = useState<string>('');
-  const [temperature, setTemperature] = useState<string>('');
-  const [currentSpeed, setCurrentSpeed] = useState<string>('');
-  const [weatherSamples, setWeatherSamples] = useState<WeatherSample[]>([]);
-  const [weatherLoading, setWeatherLoading] = useState(false);
-  const [weatherError, setWeatherError] = useState<string>('');
+  // What the user typed into the override fields; null = untouched, in which
+  // case the field shows the live average for the current route.
+  const [typedWind, setWindSpeed] = useState<string | null>(null);
+  const [typedWave, setWaveHeight] = useState<string | null>(null);
+  const [typedTemperature, setTemperature] = useState<string | null>(null);
+  const [typedCurrent, setCurrentSpeed] = useState<string | null>(null);
+  // Last weather response, tagged with the route it was fetched for.
+  const [weatherResult, setWeatherResult] = useState<{ key: string; samples: WeatherSample[]; error: string }>({
+    key: '',
+    samples: [],
+    error: '',
+  });
+
+  // The specifically picked route option, if any. routeOptions/selectedRouteIdx
+  // can still belong to the previous port pair while the new one is loading,
+  // so only an option matching the current ports counts.
+  const pickedOption =
+    selectedRouteIdx !== 'either' && routeOptions.length >= 2 ? routeOptions[selectedRouteIdx] : undefined;
+  const pickedVia =
+    pickedOption?.origin === origin && pickedOption.destination === destination ? pickedOption.via : undefined;
+
+  const weatherKey = origin && destination ? JSON.stringify([origin, destination, pickedVia ?? null]) : '';
+  const weatherIsCurrent = weatherKey !== '' && weatherResult.key === weatherKey;
+  const weatherLoading = weatherKey !== '' && !weatherIsCurrent;
+  const weatherError = weatherIsCurrent ? weatherResult.error : '';
+  const weatherSamples = useMemo(
+    () => (weatherIsCurrent ? weatherResult.samples : []),
+    [weatherIsCurrent, weatherResult]
+  );
 
   // --- Deadline ---
   const [deadline, setDeadline] = useState<string>('');
@@ -411,29 +438,24 @@ export default function VoyageForm({
 
   // When both origin and destination are chosen, fetch real live weather
   // sampled along the route (current conditions + 5-day forecast per
-  // waypoint). This hits Open-Meteo through 2 network hops, so it can take
-  // a few seconds -- the Weather card shows a loading state meanwhile.
+  // waypoint), for the picked route option if there is one. This hits
+  // Open-Meteo through 2 network hops, so it can take a few seconds -- the
+  // Weather card shows a loading state meanwhile.
   useEffect(() => {
-    if (!origin || !destination) {
-      setWeatherSamples([]);
-      setWeatherError('');
-      return;
-    }
+    if (!weatherKey) return;
     const controller = new AbortController();
-    setWeatherLoading(true);
-    setWeatherError('');
-    getWeather(origin, destination, controller.signal)
-      .then((samples) => {
-        setWeatherSamples(samples);
-      })
+    getWeather(origin, destination, controller.signal, pickedVia)
+      .then((samples) => setWeatherResult({ key: weatherKey, samples, error: '' }))
       .catch((err) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
-        setWeatherSamples([]);
-        setWeatherError(err instanceof ApiError ? err.message : 'Could not load live weather for this route.');
-      })
-      .finally(() => setWeatherLoading(false));
+        setWeatherResult({
+          key: weatherKey,
+          samples: [],
+          error: err instanceof ApiError ? err.message : 'Could not load live weather for this route.',
+        });
+      });
     return () => controller.abort();
-  }, [origin, destination]);
+  }, [weatherKey, origin, destination, pickedVia]);
 
   // Representative summary across all sampled waypoints along the route:
   // simple averages for current conditions, and a per-day average across
@@ -471,18 +493,10 @@ export default function VoyageForm({
     return { current, forecast, anyPointErrored, pointCount: weatherSamples.length };
   }, [weatherSamples]);
 
-  // Prefill the manual override fields from the live summary the first time
-  // it becomes available, so a user who opens "Override weather manually"
-  // starts from real numbers rather than blank inputs. Never overwrites a
-  // value the user has already typed.
-  useEffect(() => {
-    if (!weatherSummary) return;
-    setWindSpeed((prev) => (prev === '' ? weatherSummary.current.wind_speed.toFixed(1) : prev));
-    setWaveHeight((prev) => (prev === '' ? weatherSummary.current.wave_height.toFixed(1) : prev));
-    setTemperature((prev) => (prev === '' ? weatherSummary.current.temperature.toFixed(1) : prev));
-    setCurrentSpeed((prev) => (prev === '' ? weatherSummary.current.current_speed.toFixed(1) : prev));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [weatherSummary]);
+  const windSpeed = typedWind ?? weatherSummary?.current.wind_speed.toFixed(1) ?? '';
+  const waveHeight = typedWave ?? weatherSummary?.current.wave_height.toFixed(1) ?? '';
+  const temperature = typedTemperature ?? weatherSummary?.current.temperature.toFixed(1) ?? '';
+  const currentSpeed = typedCurrent ?? weatherSummary?.current.current_speed.toFixed(1) ?? '';
 
   const toggleFuel = (fuel: FuelType) => {
     setSelectedFuels((prev) => {
@@ -536,19 +550,15 @@ export default function VoyageForm({
       constraints.vessel_type = vesselType;
     }
 
-    // NOTE: /api/routes returns RouteOption (origin/destination/distance_km/via)
-    // with no route_id, so there is no backend handle to pin ONE of two
-    // options (e.g. "Suez only, not Cape") -- OptimizationConstraints.route_id
-    // is an advanced pin for a route_id a caller already knows some other
-    // way, which this catalog lookup doesn't produce. Sending origin+destination
-    // narrows QPSO to exactly the 1-2 real options for that pair (matching the
-    // "narrow, not pin" semantics in schemas.py); QPSO still freely chooses
-    // between Suez/Cape when 2 exist, which is also exactly what "let optimizer
-    // choose between these" means, so that selection is a display/expectation
-    // aid here rather than a request field. A future backend change exposing
-    // route_id per option would let a specific single-route pick send route_id.
+    // Origin+destination narrow QPSO to the 1-2 real options for that pair.
+    // A specific pick between two options (e.g. "Suez only, not Cape") is
+    // additionally sent as route_via, matching that RouteOption's `via`;
+    // "let optimizer choose" omits it. RouteOption carries no route_id, so
+    // OptimizationConstraints.route_id is not used here.
     if (origin) constraints.origin = origin;
     if (destination) constraints.destination = destination;
+
+    if (pickedVia) constraints.route_via = pickedVia;
 
     if (cargoTonnes) constraints.cargo_tonnes = Number(cargoTonnes);
 
@@ -577,8 +587,8 @@ export default function VoyageForm({
     const hasConstraints = Object.keys(constraints).length > 0;
 
     onRun({
-      iterations,
-      swarm_size: swarmSize,
+      iterations: clampInt(iterations, MAX_ITERATIONS),
+      swarm_size: clampInt(swarmSize, MAX_SWARM_SIZE),
       seed,
       constraints: hasConstraints ? constraints : null,
     });
@@ -1185,9 +1195,9 @@ export default function VoyageForm({
                   id={iterationsId}
                   type="number"
                   min={1}
-                  max={500}
+                  max={MAX_ITERATIONS}
                   value={iterations}
-                  onChange={(e) => setIterations(Number(e.target.value))}
+                  onChange={(e) => setIterations(Math.min(Number(e.target.value), MAX_ITERATIONS))}
                   className={inputClass}
                 />
               </div>
@@ -1199,9 +1209,9 @@ export default function VoyageForm({
                   id={swarmId}
                   type="number"
                   min={1}
-                  max={200}
+                  max={MAX_SWARM_SIZE}
                   value={swarmSize}
-                  onChange={(e) => setSwarmSize(Number(e.target.value))}
+                  onChange={(e) => setSwarmSize(Math.min(Number(e.target.value), MAX_SWARM_SIZE))}
                   className={inputClass}
                 />
               </div>
