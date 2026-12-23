@@ -37,19 +37,23 @@ class WeatherClientError(Exception):
 def fetch_weather_samples(
     origin: str,
     destination: str,
+    via: str | None = None,
     base_url: str | None = None,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> list[dict]:
-    """Call data-service's GET /weather?origin=&destination=, returning the
+    """Call data-service's GET /weather?origin=&destination=[&via=], returning the
     raw list of WeatherSample dicts exactly as the endpoint returns them.
 
     Raises WeatherClientError on any connection failure or non-200
     response, mirroring routing_client.fetch_route_options.
     """
     url = f"{base_url or DATA_SERVICE_URL}/weather"
+    params = {"origin": origin, "destination": destination}
+    if via is not None:
+        params["via"] = via
     try:
         with httpx.Client() as client:
-            response = client.get(url, params={"origin": origin, "destination": destination}, timeout=timeout_seconds)
+            response = client.get(url, params=params, timeout=timeout_seconds)
     except httpx.HTTPError as exc:
         raise WeatherClientError(f"data-service /weather request failed: {exc}") from exc
 

@@ -25,7 +25,7 @@ this endpoint's documented speed/thoroughness tradeoff below).
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
@@ -37,6 +37,7 @@ from app.benchmark import (
     run_benchmark,
 )
 from app.optimizer import run_optimization
+from app.qpso import InfeasibleConstraintsError
 from common.schemas import OptimizationCandidate, OptimizationConstraints
 
 app = FastAPI(title="Q-Fleet AI Optimization Service")
@@ -50,8 +51,8 @@ class OptimizeRequest(BaseModel):
     optional, defaulting to fully-open/unconstrained QPSO search exactly
     as before this field existed."""
 
-    iterations: int = Field(default=30, gt=0, description="QPSO iterations")
-    swarm_size: int = Field(default=20, gt=0, description="QPSO particle count")
+    iterations: int = Field(default=30, ge=1, le=200, description="QPSO iterations")
+    swarm_size: int = Field(default=20, ge=1, le=100, description="QPSO particle count")
     seed: int | None = Field(default=None, description="RNG seed for reproducibility")
     constraints: OptimizationConstraints | None = Field(
         default=None, description="Optional real-voyage input filters (vessel/route/cargo/speed/fuel/weather/deadline)"
@@ -69,12 +70,17 @@ async def health() -> dict[str, object]:
 
 @app.post("/optimize", response_model=OptimizeResponse)
 async def optimize(request: OptimizeRequest) -> OptimizeResponse:
-    pareto_front = run_optimization(
-        iterations=request.iterations,
-        swarm_size=request.swarm_size,
-        seed=request.seed,
-        constraints=request.constraints,
-    )
+    # Blocking RPC round trips: run off the event loop so /health still answers.
+    try:
+        pareto_front = await run_in_threadpool(
+            run_optimization,
+            iterations=request.iterations,
+            swarm_size=request.swarm_size,
+            seed=request.seed,
+            constraints=request.constraints,
+        )
+    except InfeasibleConstraintsError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return OptimizeResponse(pareto_front=pareto_front)
 
 

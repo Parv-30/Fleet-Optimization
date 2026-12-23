@@ -18,16 +18,17 @@ https://www.rabbitmq.com/tutorials/tutorial-six-python.html):
     3. Consume from the callback queue until a message with the matching
        `correlation_id` arrives; that message's body is the response.
 
-Each call opens its own BlockingConnection and closes it when done --
-simple and correct for a hackathon demo's optimization run (many calls in
-a loop, but no concurrent callers within one process), at the cost of
-per-call connection overhead. A production version would keep one
-long-lived connection/channel across calls; not needed here.
+An optimization run makes many calls, so it passes an RpcSession (one
+connection, channel and reply queue) in place of connection parameters and
+closes it at the end. pika connections are not thread-safe: never share a
+session between threads. Given plain connection parameters, a call opens a
+session of its own and closes it when done.
 """
 
 from __future__ import annotations
 
 import json
+import time
 import uuid
 
 from pydantic import ValidationError
@@ -103,63 +104,93 @@ def _raise_if_error_body(body: bytes) -> None:
 # ---------------------------------------------------------------------------
 
 
+class RpcSession:
+    """A lazily opened connection reused for consecutive RPC calls.
+
+    `connection_params` is a pika.ConnectionParameters instance (or anything
+    else pika.BlockingConnection accepts) -- passed through as-is so
+    callers/tests control host/credentials/etc. Only a reply carrying the
+    current call's correlation_id is accepted, so late replies to timed-out
+    calls are discarded.
+    """
+
+    def __init__(self, connection_params) -> None:
+        self._connection_params = connection_params
+        self._connection = None
+        self._channel = None
+        self._callback_queue: str | None = None
+        self._correlation_id: str | None = None
+        self._response: bytes | None = None
+
+    def __enter__(self) -> RpcSession:
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        self.close()
+
+    def _open(self) -> None:
+        import pika  # imported lazily, mirrors the RPC servers' own lazy pika import
+
+        self._connection = pika.BlockingConnection(self._connection_params)
+        self._channel = self._connection.channel()
+        self._callback_queue = self._channel.queue_declare(queue="", exclusive=True).method.queue
+        self._channel.basic_consume(queue=self._callback_queue, on_message_callback=self._on_response, auto_ack=True)
+
+    def _on_response(self, ch, method, props, body) -> None:
+        if props.correlation_id == self._correlation_id:
+            self._response = body
+
+    def call(self, queue_name: str, request_body: bytes, timeout_seconds: float) -> bytes:
+        """Publish the request and consume until the matching reply arrives
+        (or raise RpcTimeoutError)."""
+        import pika
+
+        if self._channel is None:
+            self._open()
+
+        correlation_id = str(uuid.uuid4())
+        self._correlation_id = correlation_id
+        self._response = None
+
+        self._channel.basic_publish(
+            exchange="",
+            routing_key=queue_name,
+            properties=pika.BasicProperties(reply_to=self._callback_queue, correlation_id=correlation_id),
+            body=request_body,
+        )
+
+        deadline = time.monotonic() + timeout_seconds
+        while self._response is None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise RpcTimeoutError(
+                    f"no response from '{queue_name}' within {timeout_seconds}s (correlation_id={correlation_id})"
+                )
+            self._connection.process_data_events(time_limit=min(0.5, remaining))
+        return self._response
+
+    def close(self) -> None:
+        connection, self._connection, self._channel = self._connection, None, None
+        if connection is None:
+            return
+        try:
+            connection.close()
+        except Exception:  # already-dead connection; don't mask the run's own error
+            pass
+
+
 def _call_rpc(
     queue_name: str,
     request_body: bytes,
     connection_params,
     timeout_seconds: float,
 ) -> bytes:
-    """Generic blocking RPC client round-trip, shared by both
-    call_prediction_rpc and call_emissions_rpc: declare a callback queue,
-    publish the request with reply_to + correlation_id, and consume until
-    the matching correlation_id arrives (or timeout).
-
-    `connection_params` is a pika.ConnectionParameters instance (or
-    anything else pika.BlockingConnection accepts) -- passed through
-    as-is so callers/tests control host/credentials/etc.
-    """
-    import pika  # imported lazily, mirrors the RPC servers' own lazy pika import
-
-    connection = pika.BlockingConnection(connection_params)
-    try:
-        channel = connection.channel()
-        callback_queue = channel.queue_declare(queue="", exclusive=True).method.queue
-
-        correlation_id = str(uuid.uuid4())
-        response_holder: dict[str, bytes] = {}
-
-        def on_response(ch, method, props, body):
-            if props.correlation_id == correlation_id:
-                response_holder["body"] = body
-
-        channel.basic_consume(queue=callback_queue, on_message_callback=on_response, auto_ack=True)
-
-        channel.basic_publish(
-            exchange="",
-            routing_key=queue_name,
-            properties=pika.BasicProperties(reply_to=callback_queue, correlation_id=correlation_id),
-            body=request_body,
-        )
-
-        connection.process_data_events(time_limit=timeout_seconds)
-        # process_data_events with time_limit processes what's available up
-        # to that many seconds; loop until we actually have a body or run
-        # out of total budget, since a single call may return before the
-        # message has arrived.
-        elapsed = timeout_seconds
-        remaining = timeout_seconds
-        while "body" not in response_holder and remaining > 0:
-            step = min(0.5, remaining)
-            connection.process_data_events(time_limit=step)
-            remaining -= step
-
-        if "body" not in response_holder:
-            raise RpcTimeoutError(
-                f"no response from '{queue_name}' within {timeout_seconds}s (correlation_id={correlation_id})"
-            )
-        return response_holder["body"]
-    finally:
-        connection.close()
+    """One round-trip, on the caller's RpcSession if `connection_params` is
+    one, otherwise on a connection opened and closed just for this call."""
+    if isinstance(connection_params, RpcSession):
+        return connection_params.call(queue_name, request_body, timeout_seconds)
+    with RpcSession(connection_params) as session:
+        return session.call(queue_name, request_body, timeout_seconds)
 
 
 def call_prediction_rpc(

@@ -180,6 +180,10 @@ def _clamp_speed(position_value: float, speed_min: float, speed_max: float) -> f
     return max(speed_min, min(speed_max, position_value))
 
 
+class InfeasibleConstraintsError(ValueError):
+    """The constraints leave nothing valid to search (POST /optimize: 422)."""
+
+
 @dataclass
 class DimensionSpace:
     """The effective search space for ONE QPSO dimension, after applying
@@ -296,6 +300,20 @@ def build_search_space(
         matches = [i for i, v in enumerate(space.vessel_catalog) if v.vessel_type == constraints.vessel_type]
         if matches:
             space.vessel = DimensionSpace(indices=matches, pinned=len(matches) == 1)
+
+    # --- Cargo: applied after the vessel pin/narrow above, so a requested
+    # vessel that cannot carry the load is rejected rather than swapped out.
+    if constraints.cargo_tonnes is not None:
+        fitting = [
+            i for i in space.vessel.indices if space.vessel_catalog[i].capacity_tonnes >= constraints.cargo_tonnes
+        ]
+        if not fitting:
+            largest = max(space.vessel_catalog[i].capacity_tonnes for i in space.vessel.indices)
+            raise InfeasibleConstraintsError(
+                f"No eligible vessel has the capacity for {constraints.cargo_tonnes:,.0f} tonnes of cargo "
+                f"(largest eligible capacity: {largest:,.0f} tonnes)."
+            )
+        space.vessel = DimensionSpace(indices=fitting, pinned=len(fitting) == 1)
 
     # --- Route: route_id (direct pin) takes priority over the route_catalog
     # narrowing/pinning already applied above; origin+destination

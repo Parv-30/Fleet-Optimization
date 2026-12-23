@@ -27,14 +27,22 @@ from datetime import datetime, timezone
 from app.fleet_catalog import CatalogRoute
 from app.nsga2 import get_pareto_front
 from app.objectives import evaluate_candidate
-from app.qpso import CandidateProposal, SearchSpace, build_search_space, run_qpso
+from app.qpso import (
+    CandidateProposal,
+    InfeasibleConstraintsError,
+    SearchSpace,
+    build_search_space,
+    run_qpso,
+)
 from app.routing_client import fetch_route_options
-from app.rpc_client import call_emissions_rpc, call_prediction_rpc
+from app.rpc_client import RpcSession, call_emissions_rpc, call_prediction_rpc
 from app.weather_client import WeatherClientError, fetch_weather_samples
 from common.schemas import (
     ObjectiveValues,
     OptimizationCandidate,
     OptimizationConstraints,
+    EmissionResponse,
+    PredictionResponse,
     VoyageRequest,
     WeatherSample,
 )
@@ -137,7 +145,8 @@ def _resolve_live_weather(constraints: OptimizationConstraints | None) -> dict[s
           NOT attempted for "every route in a large unconstrained
           catalog" -- that would be slow and mostly wasted work.
         - origin+destination given: calls data-service's real GET
-          /weather (via app/weather_client.py) for that exact route,
+          /weather (via app/weather_client.py) for that exact route
+          (the route_via option when given, else the default one),
           samples real waypoints along it, and returns
           summarize_weather_for_optimizer's route-wide mean-of-current-
           conditions summary.
@@ -158,7 +167,8 @@ def _resolve_live_weather(constraints: OptimizationConstraints | None) -> dict[s
         return None
 
     try:
-        raw_samples = fetch_weather_samples(constraints.origin, constraints.destination)
+        via = {} if constraints.route_via is None else {"via": constraints.route_via}
+        raw_samples = fetch_weather_samples(constraints.origin, constraints.destination, **via)
         samples = [WeatherSample.model_validate(s) for s in raw_samples]
         return summarize_weather_for_optimizer(samples)
     except (WeatherClientError, ValueError):
@@ -209,6 +219,16 @@ def resolve_search_space(constraints: OptimizationConstraints | None) -> SearchS
             )
             for i, opt in enumerate(options)
         ]
+        # Filter after ids are assigned, so an option keeps the same route_id
+        # whether or not route_via was given.
+        if constraints.route_via is not None:
+            route_catalog = [r for r in route_catalog if r.via == constraints.route_via]
+            if not route_catalog:
+                available = ", ".join(repr(o["via"]) for o in options)
+                raise InfeasibleConstraintsError(
+                    f"Unknown route_via {constraints.route_via!r} for {constraints.origin} to "
+                    f"{constraints.destination}. Available: {available}."
+                )
 
     return build_search_space(constraints, route_catalog=route_catalog)
 
@@ -268,7 +288,8 @@ def _evaluate_proposal(
     search_space: SearchSpace,
     constraints: OptimizationConstraints | None,
     live_weather: dict[str, float] | None = None,
-) -> ObjectiveValues:
+    rpc_session: RpcSession | None = None,
+) -> tuple[ObjectiveValues, PredictionResponse, EmissionResponse]:
     """The evaluate_fn QPSO's swarm calls: decode a proposal into a full
     pipeline call (features -> prediction RPC -> emissions RPC ->
     objectives), using real constraint values where given (see
@@ -277,14 +298,14 @@ def _evaluate_proposal(
     voyage_request = _build_voyage_request(proposal, search_space, constraints, live_weather)
     features = _feature_pipeline.transform(voyage_request)
 
-    connection_params = _connection_params()
+    connection_params = rpc_session or _connection_params()
     prediction = call_prediction_rpc(features, connection_params)
     emission = call_emissions_rpc(proposal.fuel, prediction.fuel_consumption, connection_params)
 
     vessel = search_space.vessel_catalog[proposal.vessel_index]
     route = search_space.route_catalog[proposal.route_index]
 
-    return evaluate_candidate(
+    objectives = evaluate_candidate(
         vessel=vessel.vessel_id,
         route=route.route_id,
         speed=proposal.speed,
@@ -296,10 +317,15 @@ def _evaluate_proposal(
         delivery_deadline=voyage_request.delivery_deadline,
         departure_time=datetime.now(timezone.utc),
     )
+    return objectives, prediction, emission
 
 
 def _proposal_to_candidate(
-    proposal: CandidateProposal, objectives: ObjectiveValues, search_space: SearchSpace
+    proposal: CandidateProposal,
+    objectives: ObjectiveValues,
+    search_space: SearchSpace,
+    prediction: PredictionResponse,
+    emission: EmissionResponse,
 ) -> OptimizationCandidate:
     vessel = search_space.vessel_catalog[proposal.vessel_index]
     route = search_space.route_catalog[proposal.route_index]
@@ -308,6 +334,8 @@ def _proposal_to_candidate(
         route=route.route_id,
         speed=proposal.speed,
         fuel=proposal.fuel,
+        prediction=prediction,
+        emission=emission,
         objectives=objectives,
     )
 
@@ -345,17 +373,32 @@ def run_optimization(
     search_space = resolve_search_space(constraints)
     live_weather = _resolve_live_weather(constraints)
 
-    def evaluate_fn(proposal: CandidateProposal) -> ObjectiveValues:
-        return _evaluate_proposal(proposal, search_space, constraints, live_weather)
+    # QPSO only carries objectives; keep each evaluation's prediction and
+    # emission here, keyed by the objectives object it produced (all of which
+    # stay alive in raw_population).
+    responses: dict[int, tuple[PredictionResponse, EmissionResponse]] = {}
 
-    raw_population = run_qpso(
-        swarm_size=swarm_size,
-        iterations=iterations,
-        evaluate_fn=evaluate_fn,
-        seed=seed,
-        search_space=search_space,
-    )
+    # One broker connection for this run only: pika connections are not
+    # thread-safe and /optimize requests run concurrently.
+    with RpcSession(_connection_params()) as rpc_session:
+
+        def evaluate_fn(proposal: CandidateProposal) -> ObjectiveValues:
+            objectives, prediction, emission = _evaluate_proposal(
+                proposal, search_space, constraints, live_weather, rpc_session
+            )
+            responses[id(objectives)] = (prediction, emission)
+            return objectives
+
+        raw_population = run_qpso(
+            swarm_size=swarm_size,
+            iterations=iterations,
+            evaluate_fn=evaluate_fn,
+            seed=seed,
+            search_space=search_space,
+        )
+
     candidates = [
-        _proposal_to_candidate(proposal, objectives, search_space) for proposal, objectives in raw_population
+        _proposal_to_candidate(proposal, objectives, search_space, *responses[id(objectives)])
+        for proposal, objectives in raw_population
     ]
     return get_pareto_front(candidates)
