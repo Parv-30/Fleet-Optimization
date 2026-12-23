@@ -12,8 +12,9 @@ dashboard presents to an operator for a deployment decision.
 ## Highlights
 
 - **Five independent microservices** (data, prediction, emissions,
-  optimization, gateway) communicating over RabbitMQ, orchestrated with
-  Docker Compose.
+  optimization, gateway) orchestrated with Docker Compose. They talk over
+  HTTP, except that the optimizer calls prediction and emissions over
+  RabbitMQ.
 - **XGBoost ensemble model** predicting fuel consumption, operating cost,
   and voyage time from engineered voyage features.
 - **QPSO + NSGA-II optimization loop**: a quantum-inspired particle swarm
@@ -22,16 +23,16 @@ dashboard presents to an operator for a deployment decision.
   emissions, reliability, cargo satisfaction, fleet utilization).
 - **React + TypeScript dashboard** for comparing Pareto-optimal scenarios
   and trade-offs before committing to a deployment configuration.
-- **Honest, calibrated-synthetic data pipeline** — real vessel specs anchor
-  a physics-plausible generator where no free, jointly-covering AIS dataset
-  exists; see [Data sourcing](#data-sourcing) below for the full reasoning.
+- **Honest, calibrated-synthetic data pipeline** — cargo ranges based on a
+  real vessel-spec dataset bound a physics-plausible generator where no free,
+  jointly-covering AIS dataset exists; see [Data sourcing](#data-sourcing) below for the full reasoning.
 
 ## Parameter classification
 
 | Category | Contents |
 |---|---|
 | User-controlled parameters | vessel selection, route/route constraints, cargo requirement, speed limits/preferences, fuel preferences, delivery deadline, operational constraints |
-| Automatically obtained parameters | weather, AIS information, historical voyage information, vessel database information, fuel/emission data |
+| Automatically obtained parameters | weather (ocean current is a fixed placeholder), route distances, built-in vessel catalog, assumed fuel prices and emission factors |
 | Data-processing outputs | cleaned data, normalized data, engineered features |
 | ML-generated outputs | fuel consumption, operating cost, voyage time |
 | Emission-model outputs | lifecycle GHG emissions |
@@ -40,13 +41,14 @@ dashboard presents to an operator for a deployment decision.
 
 ## Architecture
 
-Five microservices, one added per phase, communicating over RabbitMQ (RPC
-request/reply for calls needing a synchronous answer, plain queues for
-fire-and-forget jobs), orchestrated locally with Docker Compose.
+Five microservices, one added per phase, orchestrated locally with Docker
+Compose. `optimization-service` calls `prediction-service` and
+`emissions-service` over RabbitMQ (RPC request/reply). Every other call
+between services is plain HTTP.
 
 | Phase | Service | Responsibility | Status |
 |---|---|---|---|
-| 1 | `data-service` | Ingest, clean, validate, transform, and feature-engineer vessel/route/weather/AIS/fuel data; expose a query API for downstream services | **done** |
+| 1 | `data-service` | Ingest, clean, validate, transform, and feature-engineer vessel/route/weather/fuel data; expose a query API for downstream services | **done** |
 | 2 | `prediction-service` | Ensemble ML model (XGBoost) — input: processed features; output: fuel consumption, operating cost, voyage time | **done** |
 | 3 | `emissions-service` | Lifecycle GHG calculator — input: fuel + fuel type + emission factors; output: lifecycle GHG emissions | **done** |
 | 4 | `optimization-service` | QPSO generates candidate fleet configs → RPC calls to prediction-service and emissions-service per candidate → objective evaluation (minimize fuel/cost/GHG; maximize reliability/cargo satisfaction/fleet utilization) → NSGA-II non-dominated sorting → Pareto front | **done** |
@@ -96,9 +98,10 @@ itself) that matches `requirements.txt` exactly.
 
 Real AIS feeds jointly covering route, speed, cargo, weather, and fuel for
 commercial cargo vessels aren't available for free anywhere. `data-service`
-uses a **calibrated synthetic** approach instead: real vessel specifications
-(the Kaggle Global Cargo Ships dataset — real ships, CC0) anchor cargo-
-tonnage ranges per vessel type, and a physics-plausible generator fabricates
+uses a **calibrated synthetic** approach instead: cargo-tonnage ranges per
+vessel type come from real vessel specifications (the Kaggle Global Cargo
+Ships dataset — real ships, CC0) if you add that CSV, which is not in the
+repo, and otherwise from built-in ranges based on its published figures; and a physics-plausible generator fabricates
 everything no free dataset provides jointly (route distance, speed, numeric
 weather, per-leg cargo utilization). A second Kaggle dataset ("Ship Fuel
 Consumption & CO2 Emissions Analysis") was evaluated and deliberately not

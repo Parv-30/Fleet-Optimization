@@ -107,17 +107,25 @@ export function saveRun(request: OptimizationRequest, candidates: OptimizationCa
     request,
     candidates,
   };
-  const runs = [run, ...listRuns()].slice(0, MAX_RUNS);
+  write([run, ...listRuns()].slice(0, MAX_RUNS));
+  return run;
+}
+
+/** Removes a saved run. Never throws. */
+export function deleteRun(id: string): void {
+  write(listRuns().filter((run) => run.id !== id));
+}
+
+function write(runs: Run[]): void {
   // On a full quota, drop the oldest runs until the rest fit.
-  for (let count = runs.length; count > 0; count--) {
+  for (let count = runs.length; count >= Math.min(1, runs.length); count--) {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(runs.slice(0, count).map((r) => ({ ...r, candidates: r.candidates.map(pack) }))));
       memory = null;
-      return run;
+      return;
     } catch {
       // try again with fewer runs
     }
   }
   memory = runs;
-  return run;
 }
