@@ -1,4 +1,4 @@
-"""Tests for the phase 1 logic fixes (docs/superpowers/specs/2026-12-23-revamp-design.md):
+"""Tests for the phase 1 logic fixes:
 route_via, vessel capacity, prediction/emission on results, run limits,
 non-blocking /optimize, and RabbitMQ connection reuse. No broker or other
 service needed."""
