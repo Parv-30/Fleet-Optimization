@@ -1,4 +1,3 @@
-import { FileText, Pencil } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import OptionCards from '../components/results/OptionCards';
@@ -6,16 +5,15 @@ import OptionDetail from '../components/results/OptionDetail';
 import OptionsTable from '../components/results/OptionsTable';
 import TradeoffChart from '../components/results/TradeoffChart';
 import { dateText, number } from '../components/results/format';
+import Emblem from '../components/ui/Emblem';
 import Button from '../components/ui/Button';
 import { buttonClass } from '../components/ui/buttonClass';
 import PageHeader from '../components/ui/PageHeader';
+import { pageClass } from '../components/ui/pageClass';
 import { EmptyState } from '../components/ui/states';
-import Tabs from '../components/ui/Tabs';
 import { decide, groupVoyages, whyConstant } from '../lib/reasoning';
 import { getRun, listRuns, type Run } from '../lib/runs';
 import { OBJECTIVE_META, type OptimizationCandidate } from '../types';
-
-const PAGE = 'mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-6 sm:px-6';
 
 // Shows the run named by ?run=<id>, else the latest one. Keyed by run id so
 // the view's state resets when the selected run changes.
@@ -29,7 +27,7 @@ export default function Results() {
 
 function MissingRun() {
   return (
-    <div className={PAGE}>
+    <div className={pageClass}>
       <PageHeader title="Results" />
       <EmptyState
         title="This run is no longer saved"
@@ -55,7 +53,7 @@ function MissingRun() {
 function ResultsView({ run }: { run: Run | undefined }) {
   if (!run || run.candidates.length === 0) {
     return (
-      <div className={PAGE}>
+      <div className={pageClass}>
         <PageHeader title="Results" />
         <EmptyState
           title={run ? 'This run returned no options' : 'No results yet'}
@@ -81,10 +79,13 @@ function RunScreen({ run }: { run: Run }) {
   const voyage = voyages.find((v) => v.key === voyageKey) ?? voyages[0];
   const candidates = useMemo(() => voyage.indices.map((i) => run.candidates[i]), [run, voyage]);
 
-  const { cargo_tonnes: cargo } = request.constraints ?? {};
-  const summary = [
-    voyage.label,
-    cargo != null ? `${number(cargo)} t cargo` : null,
+  const { cargo_tonnes: cargo, route_via: requestedVia } = request.constraints ?? {};
+  // Named only when every option goes the same way.
+  const vias = new Set(candidates.map((c) => c.via || requestedVia));
+  const via = vias.size === 1 ? [...vias][0] : undefined;
+  const facts = [
+    cargo != null ? `${number(cargo)} t` : null,
+    via ? `via ${via}` : null,
     `${candidates.length} option${candidates.length === 1 ? '' : 's'}`,
     `run ${dateText(createdAt)}`,
   ]
@@ -92,37 +93,36 @@ function RunScreen({ run }: { run: Run }) {
     .join(' · ');
 
   return (
-    <div className={PAGE}>
-      <PageHeader
-        title="Results"
-        description={summary}
-        actions={
-          <>
-            <Button
-              variant="secondary"
-              onClick={() => navigate(`/plan?run=${encodeURIComponent(run.id)}`)}
-              icon={<Pencil size={16} aria-hidden="true" />}
-            >
-              Edit voyage plan
-            </Button>
+    <div className={pageClass}>
+      {/* A <div>, not <header>: the print stylesheet hides every <header>. */}
+      <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-14">
+        <div className="min-w-0">
+          <h1 className="break-words text-[clamp(44px,6.4vw,80px)] leading-[1.05]">
+            {voyage.label.replace(' → ', ' to ')}
+          </h1>
+          <p className="mt-5 text-[17px] text-muted-foreground">{facts}</p>
+          <div className="mt-9 flex flex-wrap gap-3 print:hidden">
             <Button
               onClick={() => navigate(`/report?run=${encodeURIComponent(run.id)}`, { state: { request, candidates } })}
-              icon={<FileText size={16} aria-hidden="true" />}
             >
-              Generate report
+              Export report
             </Button>
-          </>
-        }
-      />
+            <Button variant="secondary" onClick={() => navigate(`/plan?run=${encodeURIComponent(run.id)}`)}>
+              Edit plan
+            </Button>
+          </div>
+        </div>
+        <Emblem className="max-w-[340px] print:hidden" />
+      </div>
 
       {voyages.length > 1 && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border bg-card px-4 py-3">
-          <label className="flex items-center gap-2 text-sm font-bold text-foreground">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border border-border bg-card px-5 py-5 sm:px-8">
+          <label className="flex min-w-0 flex-wrap items-center gap-3 text-sm font-semibold text-foreground">
             Voyage
             <select
               value={voyage.key}
               onChange={(e) => setVoyageKey(e.target.value)}
-              className="cursor-pointer rounded-lg border border-border bg-background px-2 py-1.5 text-sm font-medium text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-11 max-w-full cursor-pointer border bg-background px-3 py-2 text-sm font-medium text-foreground"
             >
               {voyages.map((v) => (
                 <option key={v.key} value={v.key}>
@@ -131,8 +131,8 @@ function RunScreen({ run }: { run: Run }) {
               ))}
             </select>
           </label>
-          <p className="text-xs text-muted-foreground">
-            This run covers {voyages.length} different voyages. Options are compared only within the one shown.
+          <p className="text-[13px] text-muted-foreground">
+            {voyages.length} voyages in this run. Options are compared within one voyage.
           </p>
         </div>
       )}
@@ -146,7 +146,6 @@ function VoyageView({ run, candidates }: { run: Run; candidates: OptimizationCan
   const { request, createdAt } = run;
   const decision = useMemo(() => decide(candidates, request, createdAt), [candidates, request, createdAt]);
   const [selected, setSelected] = useState(decision.recommended);
-  const [tab, setTab] = useState<'chart' | 'table'>('chart');
   const detail = useRef<HTMLDivElement>(null);
   const cargo = request.constraints?.cargo_tonnes;
 
@@ -160,46 +159,41 @@ function VoyageView({ run, candidates }: { run: Run; candidates: OptimizationCan
   return (
     <>
       <OptionCards {...shared} />
-      {/* With one option there is nothing to say about differences. */}
-      {candidates.length > 1 && decision.constant.length > 0 && (
-        <div className="rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
-          <p className="font-bold text-foreground">Left out below because every option is the same</p>
-          <ul className="mt-1 list-disc pl-4">
-            {decision.constant.map((key) => (
-              <li key={key}>
-                {OBJECTIVE_META[key].label}: {whyConstant(key, candidates, cargo)}.
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <div className="mt-12 flex min-w-0 flex-col gap-6">
+        {/* With one option there is nothing to say about differences. */}
+        {candidates.length > 1 && decision.constant.length > 0 && (
+          <div className="border border-border bg-card px-5 py-5 text-[13px] text-muted-foreground sm:px-8">
+            <p className="font-semibold text-foreground">Left out below because every option is the same</p>
+            <ul className="mt-2 list-disc pl-4">
+              {decision.constant.map((key) => (
+                <li key={key}>
+                  {OBJECTIVE_META[key].label}: {whyConstant(key, candidates, cargo)}.
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
-      <div
-        ref={detail}
-        tabIndex={-1}
-        role="region"
-        aria-label="Option details"
-        className="scroll-mt-16 rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <OptionDetail {...shared} />
+        <div
+          ref={detail}
+          tabIndex={-1}
+          role="region"
+          aria-label="Option details"
+          className="min-w-0 scroll-mt-6"
+        >
+          <OptionDetail {...shared} />
+        </div>
       </div>
 
       {candidates.length > 1 && (
-        <Tabs
-          label="Compare all options"
-          tabs={[
-            { id: 'chart', label: 'Chart' },
-            { id: 'table', label: `All options (${candidates.length})` },
-          ]}
-          value={tab}
-          onChange={setTab}
-        >
-          {tab === 'chart' ? (
+        <>
+          <div className="mt-12 min-w-0">
             <TradeoffChart {...shared} />
-          ) : (
+          </div>
+          <div className="mt-12 min-w-0">
             <OptionsTable {...shared} />
-          )}
-        </Tabs>
+          </div>
+        </>
       )}
     </>
   );

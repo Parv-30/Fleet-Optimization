@@ -33,20 +33,20 @@ export default function AdvancedFields({ fields, update }: Props) {
   );
 
   return (
-    <div className="p-4">
+    <div className="border-y border-border">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-controls={bodyId}
-        className="flex w-full cursor-pointer items-center justify-between rounded text-sm font-bold text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-h-14 w-full cursor-pointer items-center justify-between gap-4 text-sm font-medium text-foreground"
       >
         Advanced settings
         <ChevronDown size={16} aria-hidden="true" className={`transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div id={bodyId} className="mt-3 flex flex-col gap-2">
-          <div className="grid grid-cols-3 gap-2">
+        <div id={bodyId} className="flex flex-col gap-4 pb-6 pt-2">
+          <div className="grid grid-cols-1 items-end gap-7 sm:grid-cols-3">
             {input(`Rounds (1–${MAX_ITERATIONS})`, 'iterations', MAX_ITERATIONS)}
             {input(`Per round (1–${MAX_SWARM_SIZE})`, 'swarmSize', MAX_SWARM_SIZE)}
             {input('Seed', 'seed')}

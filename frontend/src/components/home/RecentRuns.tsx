@@ -1,11 +1,9 @@
-import { ChevronRight } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { groupVoyages } from '../../lib/reasoning';
 import { listRuns, type Run } from '../../lib/runs';
 import { dateText } from '../results/format';
 import { buttonClass } from '../ui/buttonClass';
-import Panel from '../ui/Panel';
 
 const SHOWN = 5;
 
@@ -20,38 +18,32 @@ function voyageLabel({ request, candidates }: Run): string {
 /** The newest saved runs. Renders nothing when there are none. */
 export default function RecentRuns() {
   const [runs] = useState(() => listRuns().slice(0, SHOWN));
+  const titleId = useId();
   if (runs.length === 0) return null;
 
   return (
-    <Panel
-      title="Recent runs"
-      padded={false}
-      actions={
-        <Link to="/history" className={buttonClass('ghost', 'sm')}>
+    <section aria-labelledby={titleId} className="min-w-0">
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-foreground pb-4">
+        <h2 id={titleId} className="text-[32px] text-foreground">
+          Recent runs
+        </h2>
+        <Link to="/history" className={buttonClass('secondary', 'sm')}>
           All runs
         </Link>
-      }
-    >
-      <ul className="divide-y divide-border">
+      </div>
+      <ul>
         {runs.map((run) => (
-          <li key={run.id}>
+          <li key={run.id} className="border-b border-border">
             <Link
               to={`/results?run=${run.id}`}
-              className="flex items-center justify-between gap-3 px-4 py-3 transition-colors duration-200 hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 px-4 py-5 transition-colors duration-200 hover:bg-muted"
             >
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-foreground">
-                  {voyageLabel(run)}
-                </span>
-                <span className="block text-xs text-muted-foreground">
-                  {dateText(run.createdAt)}
-                </span>
-              </span>
-              <ChevronRight size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="min-w-0 font-serif text-[19px] text-foreground">{voyageLabel(run)}</span>
+              <span className="text-[13px] text-muted-foreground">{dateText(run.createdAt)}</span>
             </Link>
           </li>
         ))}
       </ul>
-    </Panel>
+    </section>
   );
 }

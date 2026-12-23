@@ -5,7 +5,7 @@ import { labelClass } from './fieldClasses';
 export function Field({ label, children }: { label: ReactNode; children: (id: string) => ReactNode }) {
   const id = useId();
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex min-w-0 flex-col gap-1.5">
       <label htmlFor={id} className={labelClass}>
         {label}
       </label>
@@ -15,11 +15,11 @@ export function Field({ label, children }: { label: ReactNode; children: (id: st
 }
 
 /** One titled block of the form. */
-export function Group({ title, children }: { title: string; children: ReactNode }) {
+export function Group({ title, hideTitle = false, children }: { title: string; hideTitle?: boolean; children: ReactNode }) {
   const id = useId();
   return (
-    <div role="group" aria-labelledby={id} className="flex flex-col gap-2 p-4">
-      <h2 id={id} className="text-sm font-bold text-foreground">
+    <div role="group" aria-labelledby={id} className="flex min-w-0 flex-col gap-4">
+      <h2 id={id} className={hideTitle ? 'sr-only' : `font-sans tracking-normal ${labelClass}`}>
         {title}
       </h2>
       {children}

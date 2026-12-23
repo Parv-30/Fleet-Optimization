@@ -4,7 +4,7 @@ export default function LoadingState() {
   return (
     <LoadingBox
       title="Running QPSO + NSGA-II optimization…"
-      hint="Searching vessel, route, speed and fuel combinations. This can take several seconds."
+      hint="This can take several seconds."
     />
   );
 }

@@ -2,6 +2,8 @@ import { useMemo } from 'react';
 import { decide, explain, TITLE_LABELS, whyConstant, type Decision } from '../../lib/reasoning';
 import { OBJECTIVE_KEYS, OBJECTIVE_META, type OptimizationCandidate, type OptimizationRequest } from '../../types';
 import Panel from '../ui/Panel';
+import ShapeMark from '../ui/ShapeMark';
+import { TITLE_SHAPES } from '../results/shapes';
 import {
   arrivalFor,
   dateText,
@@ -70,29 +72,30 @@ export default function VoyageReport({ label, candidates, request, createdAt }: 
         <p className={`text-sm font-semibold ${decision.deadline === 'missed' ? 'text-destructive' : 'text-foreground'}`}>
           {deadlineNote(decision, candidates.length)}
         </p>
-        <p className="mt-3 text-xs font-bold uppercase tracking-wide text-muted-foreground">
+        <p className="mt-5 flex items-center gap-2 text-[13px] font-medium text-foreground">
+          <ShapeMark shape="square" size={12} />
           {main.titles.map((t) => TITLE_LABELS[t]).join(' · ')}
         </p>
-        <h3 className="text-lg font-bold text-foreground">
+        <h3 className="mt-2 text-[26px] text-foreground">
           {vesselName(best.vessel)} on {fuelText(best)} at {speedText(best.speed)}
         </h3>
         <p className="text-sm text-muted-foreground">
           {[routeName(best, request), vesselCapacity(best.vessel)].filter(Boolean).join(' · ')}
         </p>
-        <div className="mt-2 space-y-1 text-sm text-foreground">
+        <div className="mt-4 space-y-1 text-sm text-foreground">
           <p>{reason.scope}</p>
           {reason.wins.length > 0 && (
             <p>
-              <span className="font-bold">Wins on:</span> {reason.wins.join(', ')}.
+              <span className="font-semibold">Better:</span> {reason.wins.join(', ')}.
             </p>
           )}
           {reason.gives.length > 0 && (
             <p>
-              <span className="font-bold">Gives up:</span> {reason.gives.join(', ')}.
+              <span className="font-semibold">Worse:</span> {reason.gives.join(', ')}.
             </p>
           )}
         </div>
-        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
+        <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-4 border-t border-border pt-5 text-sm sm:grid-cols-4">
           {OBJECTIVE_KEYS.map((key) => (
             <div key={key}>
               <dt className="text-xs text-muted-foreground">{OBJECTIVE_META[key].label}</dt>
@@ -115,21 +118,23 @@ export default function VoyageReport({ label, candidates, request, createdAt }: 
             </div>
           )}
         </dl>
-        <p className="mt-3 text-xs text-muted-foreground">
+        <p className="mt-5 text-xs text-muted-foreground">
           {decision.pool.length > 1 && decision.varying.length > 0
-            ? 'A balanced pick, not the only right answer: it sits closest to the best value of every goal that differs, all weighted equally.'
+            ? 'Closest to the best value on every goal that differs, all weighted equally.'
             : 'Cost, emissions and voyage time are model estimates.'}
         </p>
 
         {others.length > 0 && (
-          <div className="mt-4">
-            <h3 className="mb-1 text-sm font-bold text-foreground">Best on a single goal</h3>
-            <ul className="space-y-2 text-sm">
+          <div className="mt-8">
+            <h3 className="mb-3 text-xl text-foreground">Alternatives</h3>
+            <ul className="space-y-4 text-sm">
               {others.map(({ index, titles }) => {
                 const c = candidates[index];
                 const eta = arrivalFor(c, request, createdAt);
                 return (
-                  <li key={index} className="report-row">
+                  <li key={index} className="report-row flex gap-3">
+                    <ShapeMark shape={TITLE_SHAPES[titles[0]]} size={12} className="mt-1.5 text-foreground" />
+                    <div className="min-w-0">
                     <p className="text-foreground">
                       <span className="font-bold">{titles.map((t) => TITLE_LABELS[t]).join(', ')}:</span>{' '}
                       {vesselName(c.vessel)} on {fuelText(c)} at {speedText(c.speed)}, {routeName(c, request)}
@@ -145,6 +150,7 @@ export default function VoyageReport({ label, candidates, request, createdAt }: 
                         .filter(Boolean)
                         .join(' · ')}
                     </p>
+                    </div>
                   </li>
                 );
               })}
@@ -160,7 +166,7 @@ export default function VoyageReport({ label, candidates, request, createdAt }: 
           className="report-section report-long"
         >
           {decision.constant.length > 0 && (
-            <div className="mb-3 text-xs text-muted-foreground">
+            <div className="mb-5 text-xs text-muted-foreground">
               <p className="font-bold text-foreground">Left out below because every option is the same</p>
               <ul className="list-disc pl-4">
                 {decision.constant.map((key) => (
@@ -194,6 +200,7 @@ export default function VoyageReport({ label, candidates, request, createdAt }: 
                     <tr key={index}>
                       <th scope="row" className={`${CELL} min-w-44 text-left font-normal`}>
                         <span className="block font-semibold">
+                          {titles.length > 0 && <ShapeMark shape={TITLE_SHAPES[titles[0]]} size={10} className="mr-2" />}
                           {vesselName(c.vessel)} · {fuelText(c)}
                         </span>
                         <span className="block text-xs text-muted-foreground">{routeName(c, request)}</span>

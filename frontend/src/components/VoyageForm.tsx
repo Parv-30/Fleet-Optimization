@@ -1,8 +1,10 @@
 import { type FormEvent, type ReactNode, useState } from 'react';
 import type { OptimizationRequest, Port } from '../types';
+import { pageClass } from './ui/pageClass';
 import AdvancedFields from './plan/AdvancedFields';
 import MapPanel from './plan/MapPanel';
 import RouteFields from './plan/RouteFields';
+import RouteList from './plan/RouteList';
 import RunBar from './plan/RunBar';
 import SailingFields from './plan/SailingFields';
 import VesselFields from './plan/VesselFields';
@@ -21,12 +23,13 @@ import type { RouteOptionsState } from './plan/useRouteOptions';
 import { useRouteWeather } from './plan/useRouteWeather';
 
 interface VoyageFormProps {
+  /** Page title and notices, shown above the fields. */
+  heading: ReactNode;
   /** Starting values: the defaults, or a saved run's. */
   initial: PlanPrefill;
   onRun: (request: OptimizationRequest) => void;
   isLoading: boolean;
   submitError: string;
-  isDark: boolean;
   ports: Port[];
   portsError: string;
   onRetryPorts: () => void;
@@ -39,11 +42,11 @@ interface VoyageFormProps {
 }
 
 export default function VoyageForm({
+  heading,
   initial,
   onRun,
   isLoading,
   submitError,
-  isDark,
   ports,
   portsError,
   onRetryPorts,
@@ -83,33 +86,38 @@ export default function VoyageForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-        <div className="min-w-0 divide-y divide-border rounded-xl border border-border bg-card shadow-sm">
-          <RouteFields
-            ports={ports}
-            portsError={portsError}
-            onRetryPorts={onRetryPorts}
-            origin={origin}
-            destination={destination}
-            onOriginChange={onOriginChange}
-            onDestinationChange={onDestinationChange}
-            route={route}
-          />
-          <VesselFields fields={fields} update={update} />
-          <SailingFields fields={fields} update={update} />
-          <WeatherFields
-            hasRoute={Boolean(origin && destination)}
-            weather={weather}
-            override={fields.weatherOverride}
-            problem={currentProblem(fields, weatherValues)}
-            onOverrideChange={update}
-            values={weatherValues}
-            onValueChange={(key, value) => setTyped((t) => ({ ...t, [key]: value }))}
-          />
-          <AdvancedFields fields={fields} update={update} />
+    <form onSubmit={handleSubmit}>
+      <div className={pageClass}>
+        <div className="grid grid-cols-1 items-start gap-14 lg:grid-cols-2 lg:gap-[72px]">
+          <div className="flex min-w-0 flex-col gap-10">
+            {heading}
+            <div className="flex flex-col gap-4">
+              <RouteFields
+                ports={ports}
+                portsError={portsError}
+                onRetryPorts={onRetryPorts}
+                origin={origin}
+                destination={destination}
+                onOriginChange={onOriginChange}
+                onDestinationChange={onDestinationChange}
+              />
+              <RouteList origin={origin} destination={destination} route={route} />
+            </div>
+            <VesselFields fields={fields} update={update} />
+            <SailingFields fields={fields} update={update} />
+            <WeatherFields
+              hasRoute={Boolean(origin && destination)}
+              weather={weather}
+              override={fields.weatherOverride}
+              problem={currentProblem(fields, weatherValues)}
+              onOverrideChange={update}
+              values={weatherValues}
+              onValueChange={(key, value) => setTyped((t) => ({ ...t, [key]: value }))}
+            />
+            <AdvancedFields fields={fields} update={update} />
+          </div>
+          <MapPanel map={map} weather={weather} />
         </div>
-        <MapPanel map={map} weather={weather} isDark={isDark} />
       </div>
       <RunBar summary={searchSummary(fields, choice)} problem={problem} error={submitError} isLoading={isLoading} />
     </form>

@@ -1,4 +1,4 @@
-import { BarChart3, Loader2, RotateCcw } from 'lucide-react';
+import { RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 import { ApiError } from '../../api';
 import { prefetchBenchmark, resetBenchmarkPrefetch } from '../../lib/benchmarkPrefetch';
@@ -11,6 +11,7 @@ import {
 import { number } from '../results/format';
 import Button from '../ui/Button';
 import Panel from '../ui/Panel';
+import ShapeMark from '../ui/ShapeMark';
 import { CELL, HEAD, TABLE } from './table';
 
 const SIZES = ['small', 'medium', 'large'];
@@ -53,19 +54,19 @@ export default function Benchmark() {
       // Nothing to print until there are numbers.
       className={`report-section report-long ${state.status === 'done' ? '' : 'print-hide'}`}
     >
-      <p className="mb-3 text-xs text-muted-foreground">
+      <p className="mb-5 text-[13px] text-muted-foreground">
         Compares the search algorithms with each other on synthetic data, using few random seeds. It is not about this
         voyage, and with so few runs small differences mean little.
       </p>
 
       {state.status === 'idle' && (
-        <Button variant="secondary" onClick={load} icon={<BarChart3 size={16} aria-hidden="true" />}>
+        <Button variant="secondary" onClick={load}>
           Show benchmark
         </Button>
       )}
       {state.status === 'loading' && (
         <p role="status" className="flex items-center gap-2 text-sm text-foreground">
-          <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+          <ShapeMark shape="half" size={16} className="animate-spin" />
           Running the benchmark. This can take a while.
         </p>
       )}
@@ -88,8 +89,8 @@ export default function Benchmark() {
           if (rows.length === 0) return null;
           const { swarm_size, iterations, seeds_run } = rows[0];
           return (
-            <div key={size} className="report-row mb-4">
-              <h3 className="mb-1 text-sm font-bold text-foreground">
+            <div key={size} className="report-row mb-8">
+              <h3 className="mb-3 text-lg text-foreground">
                 {size.charAt(0).toUpperCase() + size.slice(1)} problem: swarm {swarm_size}, {iterations} iterations,{' '}
                 {seeds_run} seed{seeds_run === 1 ? '' : 's'}
               </h3>

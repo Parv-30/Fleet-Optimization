@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { choiceClass, choiceGroupClass } from './choiceClass';
 
 interface SegmentedControlProps<T extends string> {
   /** Accessible name of the group (not shown). */
@@ -22,7 +23,7 @@ export default function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={`inline-flex flex-wrap gap-1 rounded-lg border border-border bg-background p-1 ${className}`}
+      className={`${choiceGroupClass} ${className}`}
     >
       {options.map((option) => (
         <label key={option.value} className="cursor-pointer">
@@ -34,7 +35,7 @@ export default function SegmentedControl<T extends string>({
             onChange={() => onChange(option.value)}
             className="peer sr-only"
           />
-          <span className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold text-muted-foreground transition-colors duration-200 hover:text-foreground peer-checked:bg-accent peer-checked:text-accent-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-1 peer-focus-visible:ring-offset-background">
+          <span className={choiceClass}>
             {option.icon}
             {option.label}
           </span>

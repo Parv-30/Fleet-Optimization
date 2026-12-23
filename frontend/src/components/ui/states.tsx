@@ -1,6 +1,7 @@
-import { AlertTriangle, Inbox, Loader2, RotateCcw } from 'lucide-react';
+import { AlertTriangle, RotateCcw } from 'lucide-react';
 import type { ReactNode } from 'react';
 import Button from './Button';
+import ShapeMark from './ShapeMark';
 
 interface StateBoxProps {
   icon: ReactNode;
@@ -13,11 +14,11 @@ interface StateBoxProps {
 
 function StateBox({ icon, title, children, action, role, className = 'border-border bg-card' }: StateBoxProps) {
   return (
-    <div role={role} className={`flex flex-col items-center gap-2 rounded-xl border p-8 text-center ${className}`}>
+    <div role={role} className={`flex flex-col items-center gap-4 border px-6 py-14 text-center ${className}`}>
       {icon}
-      <h2 className="text-sm font-bold text-foreground">{title}</h2>
+      <h2 className="text-2xl text-foreground">{title}</h2>
       {children && <div className="max-w-md text-sm text-muted-foreground">{children}</div>}
-      {action && <div className="mt-2">{action}</div>}
+      {action && <div className="mt-3">{action}</div>}
     </div>
   );
 }
@@ -35,10 +36,10 @@ export function EmptyState({
 }) {
   return (
     <StateBox
-      icon={<span className="text-muted-foreground">{icon ?? <Inbox size={28} aria-hidden="true" />}</span>}
+      icon={<span className="text-muted-foreground">{icon ?? <ShapeMark shape="quarter" size={32} />}</span>}
       title={title}
       action={action}
-      className="border-dashed border-border bg-card"
+      className="border-border bg-card"
     >
       {children}
     </StateBox>
@@ -58,7 +59,7 @@ export function ErrorState({ title, message, onRetry }: { title: ReactNode; mess
           </Button>
         )
       }
-      className="border-destructive/40 bg-destructive/10"
+      className="border-destructive bg-card"
     >
       {message}
     </StateBox>
@@ -69,7 +70,7 @@ export function LoadingState({ title, hint }: { title: ReactNode; hint?: ReactNo
   return (
     <StateBox
       role="status"
-      icon={<Loader2 size={28} className="animate-spin text-accent" aria-hidden="true" />}
+      icon={<ShapeMark shape="half" size={32} className="animate-spin" />}
       title={title}
     >
       {hint}

@@ -1,4 +1,3 @@
-import { FileText, FolderOpen, Pencil, Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { decide, groupVoyages } from '../../lib/reasoning';
@@ -6,6 +5,7 @@ import type { Run } from '../../lib/runs';
 import { dateText, fuelText, number, routeName, speedText, vesselName } from '../results/format';
 import Button from '../ui/Button';
 import { buttonClass } from '../ui/buttonClass';
+import ShapeMark from '../ui/ShapeMark';
 
 /** The run's voyage and recommendation, both as Results first shows them. */
 function summarise({ request, candidates, createdAt }: Run) {
@@ -35,54 +35,48 @@ export default function RunItem({ run, onDelete }: { run: Run; onDelete: (run: R
   const name = `${voyage}, run ${made}`;
 
   return (
-    <li className="flex flex-col gap-3 px-4 py-4 xl:flex-row xl:items-center xl:justify-between">
+    <li className="flex flex-col gap-6 px-5 py-7 sm:px-8 xl:flex-row xl:items-center xl:justify-between">
       <div className="min-w-0">
-        <h2 className="text-sm font-bold text-foreground">{voyage}</h2>
-        <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs">
+        <h2 className="text-[26px] text-foreground">{voyage}</h2>
+        <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-[13px]">
           {[
             ['Run', made],
             ['Cargo', cargo != null ? `${number(cargo)} t` : 'Not given'],
             ['Deadline', Number.isNaN(due) ? 'None' : dateText(due)],
             ['Options', number(count)],
           ].map(([label, value]) => (
-            <div key={label} className="flex gap-1">
+            <div key={label} className="flex gap-1.5">
               <dt className="text-muted-foreground">{label}</dt>
               <dd className="font-medium text-foreground">{value}</dd>
             </div>
           ))}
         </dl>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="mt-3 flex items-start gap-3 text-sm text-muted-foreground">
           {recommended ? (
             <>
-              <span className="font-semibold text-foreground">Recommended:</span> {recommended}
+              <ShapeMark shape="square" size={12} className="mt-1.5 text-foreground" />
+              <span>
+                <span className="font-semibold text-foreground">Recommended:</span> {recommended}
+              </span>
             </>
           ) : (
             'No options were returned.'
           )}
         </p>
       </div>
-      <div className="flex shrink-0 flex-wrap gap-2">
+      <div className="flex shrink-0 flex-wrap gap-3">
         <Link to={`/results?run=${id}`} aria-label={`Open ${name}`} className={buttonClass('primary', 'sm')}>
-          <FolderOpen size={14} aria-hidden="true" />
           Open
         </Link>
         <Link to={`/plan?run=${id}`} aria-label={`Edit ${name}`} className={buttonClass('secondary', 'sm')}>
-          <Pencil size={14} aria-hidden="true" />
           Edit
         </Link>
         {count > 0 && (
           <Link to={`/report?run=${id}`} aria-label={`Report for ${name}`} className={buttonClass('secondary', 'sm')}>
-            <FileText size={14} aria-hidden="true" />
             Report
           </Link>
         )}
-        <Button
-          variant="ghost"
-          size="sm"
-          aria-label={`Delete ${name}`}
-          onClick={() => onDelete(run, voyage)}
-          icon={<Trash2 size={14} aria-hidden="true" />}
-        >
+        <Button variant="ghost" size="sm" aria-label={`Delete ${name}`} onClick={() => onDelete(run, voyage)}>
           Delete
         </Button>
       </div>

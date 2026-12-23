@@ -1,4 +1,5 @@
 import { FUEL_LABELS, FUEL_TYPES, type FuelType } from '../../types';
+import { choiceClass, choiceGroupClass } from '../ui/choiceClass';
 import SegmentedControl from '../ui/SegmentedControl';
 import { Field, Group } from './Field';
 import { errorClass, hintClass, inputClass } from './fieldClasses';
@@ -50,11 +51,10 @@ export default function SailingFields({ fields, update }: Props) {
             { value: 'exact', label: 'Exact' },
             { value: 'range', label: 'Range' },
           ]}
-          className="self-start"
         />
         {fields.speedMode === 'exact' && speedInput('Speed (knots)', 'speedExact', 16)}
         {fields.speedMode === 'range' && (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-7">
             {speedInput('Minimum (knots)', 'speedMin', SPEED_MIN)}
             {speedInput('Maximum (knots)', 'speedMax', SPEED_MAX)}
           </div>
@@ -67,19 +67,16 @@ export default function SailingFields({ fields, update }: Props) {
       </Group>
 
       <Group title="Fuels allowed">
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className={choiceGroupClass}>
           {FUEL_TYPES.map((fuel) => (
-            <label
-              key={fuel}
-              className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors duration-200 hover:bg-muted has-[:checked]:border-accent has-[:checked]:bg-accent/10"
-            >
+            <label key={fuel} className="relative cursor-pointer">
               <input
                 type="checkbox"
                 checked={fields.fuels.has(fuel)}
                 onChange={() => toggleFuel(fuel)}
-                className="cursor-pointer accent-accent"
+                className="peer sr-only"
               />
-              {FUEL_LABELS[fuel]}
+              <span className={choiceClass}>{FUEL_LABELS[fuel]}</span>
             </label>
           ))}
         </div>
@@ -90,7 +87,7 @@ export default function SailingFields({ fields, update }: Props) {
         )}
       </Group>
 
-      <Group title="Delivery deadline">
+      <Group title="Delivery deadline" hideTitle>
         <Field label="Arrive by (optional)">
           {(id) => (
             <input
@@ -98,7 +95,8 @@ export default function SailingFields({ fields, update }: Props) {
               type="datetime-local"
               value={fields.deadline}
               onChange={(e) => update({ deadline: e.target.value })}
-              className={inputClass}
+              // Focus sits on the inner date parts, so style it from the field.
+              className={`${inputClass} focus-within:!outline focus-within:!outline-2 focus-within:!outline-offset-4 focus-within:!outline-ring`}
             />
           )}
         </Field>

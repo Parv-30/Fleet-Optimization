@@ -1,58 +1,56 @@
+const token = (name) => `rgb(var(--color-${name}-rgb) / <alpha-value>)`
+const ink = token('foreground')
+const paper = token('background')
+const sand = token('sand')
+
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: 'class',
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
+    // Square corners everywhere; only rounded-full stays round.
+    borderRadius: {
+      none: '0',
+      sm: '0',
+      DEFAULT: '0',
+      md: '0',
+      lg: '0',
+      xl: '0',
+      '2xl': '0',
+      '3xl': '0',
+      full: '9999px',
+    },
     extend: {
+      // rgb(var(--x-rgb) / <alpha-value>) keeps opacity modifiers working.
       colors: {
-        // rgb(var(--x-rgb) / <alpha-value>) -- not var(--color-x) directly --
-        // so Tailwind's opacity modifiers (bg-primary/95, text-accent/10,
-        // etc.) can actually composite an alpha channel. A bare hex custom
-        // property has no way to carry <alpha-value>, so those modifiers
-        // silently resolved to fully transparent before this change (see
-        // index.css for the RGB-triplet variables and the bug they fix).
-        primary: {
-          DEFAULT: 'rgb(var(--color-primary-rgb) / <alpha-value>)',
-          foreground: 'rgb(var(--color-on-primary-rgb) / <alpha-value>)',
-        },
-        secondary: {
-          DEFAULT: 'rgb(var(--color-secondary-rgb) / <alpha-value>)',
-          foreground: 'rgb(var(--color-on-secondary-rgb) / <alpha-value>)',
-        },
-        accent: {
-          DEFAULT: 'rgb(var(--color-accent-rgb) / <alpha-value>)',
-          foreground: 'rgb(var(--color-on-accent-rgb) / <alpha-value>)',
-        },
-        background: 'rgb(var(--color-background-rgb) / <alpha-value>)',
-        foreground: 'rgb(var(--color-foreground-rgb) / <alpha-value>)',
-        card: {
-          DEFAULT: 'rgb(var(--color-card-rgb) / <alpha-value>)',
-          foreground: 'rgb(var(--color-card-foreground-rgb) / <alpha-value>)',
-        },
-        muted: {
-          DEFAULT: 'rgb(var(--color-muted-rgb) / <alpha-value>)',
-          foreground: 'rgb(var(--color-muted-foreground-rgb) / <alpha-value>)',
-        },
-        border: 'rgb(var(--color-border-rgb) / <alpha-value>)',
-        destructive: {
-          DEFAULT: 'rgb(var(--color-destructive-rgb) / <alpha-value>)',
-          foreground: 'rgb(var(--color-on-destructive-rgb) / <alpha-value>)',
-        },
-        ring: 'rgb(var(--color-ring-rgb) / <alpha-value>)',
-        // Theme-invariant brand navy for full-bleed bands (hero scrim, stat
-        // bar, CTA band) that must stay dark navy in both light and dark
-        // mode -- see index.css for why --color-primary is wrong for this.
-        'brand-navy': 'rgb(var(--color-brand-navy-rgb) / <alpha-value>)',
+        primary: { DEFAULT: ink, foreground: paper },
+        secondary: { DEFAULT: sand, foreground: ink },
+        accent: { DEFAULT: ink, foreground: paper },
+        background: paper,
+        foreground: ink,
+        card: { DEFAULT: token('card'), foreground: ink },
+        muted: { DEFAULT: sand, foreground: token('muted-foreground') },
+        border: token('border'),
+        stone: token('stone'),
+        sand,
+        destructive: { DEFAULT: token('destructive'), foreground: token('on-destructive') },
+        ring: ink,
+        // Black in light mode, cream in dark: footer and ticket.
+        panel: { DEFAULT: ink, foreground: paper },
+        'brand-navy': '#0c0c0b',
       },
       fontFamily: {
-        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-        mono: ['"Fira Code"', 'ui-monospace', 'monospace'],
+        sans: ['var(--font-sans)'],
+        serif: ['var(--font-serif)'],
+        mono: ['ui-monospace', 'monospace'],
       },
       boxShadow: {
-        sm: 'var(--shadow-sm)',
-        md: 'var(--shadow-md)',
-        lg: 'var(--shadow-lg)',
-        xl: 'var(--shadow-xl)',
+        DEFAULT: 'none',
+        sm: 'none',
+        md: 'none',
+        lg: 'none',
+        xl: 'none',
+        '2xl': 'none',
       },
       spacing: {
         xs: 'var(--space-xs)',

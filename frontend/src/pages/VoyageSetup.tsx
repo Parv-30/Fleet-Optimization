@@ -5,7 +5,6 @@ import { BLANK_PLAN, fromRequest, type PlanPrefill } from '../components/plan/fr
 import { useRouteOptions } from '../components/plan/useRouteOptions';
 import PageHeader from '../components/ui/PageHeader';
 import { ApiError, getPorts, runOptimization } from '../api';
-import { useDarkMode } from '../useDarkMode';
 import { getRun, saveRun } from '../lib/runs';
 import type { OptimizationRequest, Port } from '../types';
 
@@ -27,7 +26,6 @@ function PlanScreen({ runId }: { runId: string | null }) {
     return { initial: run ? fromRequest(run.request) : BLANK_PLAN, missing: Boolean(runId) && !run };
   });
   const navigate = useNavigate();
-  const [isDark] = useDarkMode();
   const [isLoading, setIsLoading] = useState(false);
   const [submitError, setSubmitError] = useState('');
 
@@ -84,39 +82,38 @@ function PlanScreen({ runId }: { runId: string | null }) {
   );
 
   return (
-    <div className="flex flex-col gap-4 px-4 pt-4 lg:px-6 lg:pt-6">
-      <PageHeader title="Plan a voyage" description="Set what you know. Anything left open is searched for you." />
-      {missing && (
-        <p role="status" className="text-sm text-muted-foreground">
-          That saved run is no longer available, so this is a blank form.
-        </p>
-      )}
-      <VoyageForm
-        initial={initial}
-        onRun={runWith}
-        isLoading={isLoading}
-        submitError={submitError}
-        isDark={isDark}
-        ports={ports}
-        portsError={portsError}
-        onRetryPorts={() => setPortsAttempt((n) => n + 1)}
-        origin={origin}
-        destination={destination}
-        onOriginChange={setOrigin}
-        onDestinationChange={setDestination}
-        route={route}
-        map={
-          <PortGlobe
-            ports={ports}
-            origin={origin}
-            destination={destination}
-            onSelectPort={handleSelectPort}
-            selectedRoute={activeRoute}
-            isDark={isDark}
-            className="overflow-hidden rounded-lg"
-          />
-        }
-      />
-    </div>
+    <VoyageForm
+      heading={
+        <>
+          <PageHeader title="Plan a voyage" />
+          {missing && (
+            <p role="status" className="text-sm text-muted-foreground">
+              That saved run is no longer available, so this is a blank form.
+            </p>
+          )}
+        </>
+      }
+      initial={initial}
+      onRun={runWith}
+      isLoading={isLoading}
+      submitError={submitError}
+      ports={ports}
+      portsError={portsError}
+      onRetryPorts={() => setPortsAttempt((n) => n + 1)}
+      origin={origin}
+      destination={destination}
+      onOriginChange={setOrigin}
+      onDestinationChange={setDestination}
+      route={route}
+      map={
+        <PortGlobe
+          ports={ports}
+          origin={origin}
+          destination={destination}
+          onSelectPort={handleSelectPort}
+          selectedRoute={activeRoute}
+        />
+      }
+    />
   );
 }

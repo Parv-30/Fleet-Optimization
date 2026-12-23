@@ -30,15 +30,15 @@ export default function DeleteDialog({ voyage, createdAt, onConfirm, onCancel }:
         event.preventDefault();
         onCancel();
       }}
-      className="print-hide m-auto w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-border bg-card p-5 text-foreground shadow-lg backdrop:bg-black/50"
+      className="print-hide m-auto w-[min(28rem,calc(100vw-2rem))] border border-foreground bg-card p-8 text-foreground backdrop:bg-black/50"
     >
-      <h2 id={titleId} className="text-base font-bold">
+      <h2 id={titleId} className="text-2xl">
         Delete this run?
       </h2>
-      <p className="mt-2 text-sm text-muted-foreground">
+      <p className="mt-3 text-sm text-muted-foreground">
         {voyage}, run {dateText(createdAt)}. It will be removed from this browser and cannot be restored.
       </p>
-      <div className="mt-4 flex justify-end gap-2">
+      <div className="mt-8 flex flex-wrap justify-end gap-3">
         {/* First, so that it has focus when the dialog opens. */}
         <Button variant="secondary" onClick={onCancel}>
           Cancel

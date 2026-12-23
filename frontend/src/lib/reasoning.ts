@@ -14,8 +14,8 @@ export type Title = 'recommended' | 'cheapest' | 'greenest' | 'reliable';
 
 export const TITLE_LABELS: Record<Title, string> = {
   recommended: 'Recommended',
-  cheapest: 'Cheapest',
-  greenest: 'Greenest',
+  cheapest: 'Lowest cost',
+  greenest: 'Lowest emissions',
   reliable: 'Most reliable',
 };
 
@@ -227,12 +227,12 @@ export function explain(candidates: OptimizationCandidate[], decision: Decision,
 
   if (gives.length === 0 && notBest.length > 0) gives.push(`not the best on ${notBest.join(', ')}`);
 
-  let scope = `Compared with the average of ${n} ${kind}:`;
+  let scope = `Against the average of ${n} ${kind}:`;
   if (n === 1) {
     scope =
       decision.deadline === 'met' && candidates.length > 1
-        ? 'This is the only option that arrives on time.'
-        : 'This is the only option returned for this voyage.';
+        ? 'Only option that arrives on time.'
+        : 'Only option returned for this voyage.';
   } else if (wins.length + gives.length === 0) {
     scope = `All ${n} ${kind} score the same on every goal.`;
   }

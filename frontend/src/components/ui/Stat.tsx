@@ -12,15 +12,15 @@ interface StatProps {
 export default function Stat({ label, value, unit, hint, icon, className = '' }: StatProps) {
   return (
     <div className={`min-w-0 ${className}`}>
-      <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+      <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
         {icon}
         {label}
       </p>
       <p className="mt-1 text-foreground">
-        <span className="font-data text-lg font-semibold">{value}</span>
-        {unit && <span className="ml-1 text-xs text-muted-foreground">{unit}</span>}
+        <span className="font-serif text-[28px] leading-tight">{value}</span>
+        {unit && <span className="ml-1.5 text-[13px] text-muted-foreground">{unit}</span>}
       </p>
-      {hint && <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>}
+      {hint && <p className="mt-1 text-[13px] text-muted-foreground">{hint}</p>}
     </div>
   );
 }

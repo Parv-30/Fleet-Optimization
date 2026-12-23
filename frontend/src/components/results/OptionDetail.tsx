@@ -87,7 +87,7 @@ export default function OptionDetail({ candidates, decision, request, createdAt,
     });
   }
 
-  const cell = 'px-3 py-2 align-top text-left';
+  const cell = 'px-4 py-4 align-top text-left first:pl-5 sm:first:pl-8';
 
   return (
     <Panel

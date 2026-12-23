@@ -35,7 +35,7 @@ export default function Tabs<T extends string>({ label, tabs, value, onChange, c
         role="tablist"
         aria-label={label}
         onKeyDown={handleKeyDown}
-        className="print-hide flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_rgb(var(--color-border-rgb))]"
+        className="print-hide flex gap-8 overflow-x-auto border-b border-border"
       >
         {tabs.map((tab) => {
           const selected = tab.id === value;
@@ -49,9 +49,9 @@ export default function Tabs<T extends string>({ label, tabs, value, onChange, c
               aria-controls={panelId}
               tabIndex={selected ? 0 : -1}
               onClick={() => onChange(tab.id)}
-              className={`flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-3 py-2 text-sm font-semibold transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+              className={`flex min-h-12 shrink-0 cursor-pointer items-center gap-2 border-b-2 px-1 py-3 text-sm font-medium transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
                 selected
-                  ? 'border-accent text-foreground'
+                  ? 'border-foreground text-foreground'
                   : 'border-transparent text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -61,7 +61,7 @@ export default function Tabs<T extends string>({ label, tabs, value, onChange, c
           );
         })}
       </div>
-      <div role="tabpanel" id={panelId} aria-labelledby={`${baseId}-${value}`} className="pt-4">
+      <div role="tabpanel" id={panelId} aria-labelledby={`${baseId}-${value}`} className="pt-8">
         {children}
       </div>
     </div>

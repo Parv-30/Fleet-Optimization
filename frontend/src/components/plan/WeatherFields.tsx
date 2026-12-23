@@ -1,4 +1,3 @@
-import { Loader2 } from 'lucide-react';
 import { CURRENT_LIMIT, type PlanFields, type WeatherValues } from './planModel';
 import { Field, Group } from './Field';
 import { errorClass, hintClass, inputClass } from './fieldClasses';
@@ -32,8 +31,7 @@ export default function WeatherFields({ hasRoute, weather, override, problem, on
         </p>
       )}
       {loading && (
-        <p role="status" className={`flex items-center gap-2 ${hintClass}`}>
-          <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+        <p role="status" className={hintClass}>
           Loading live weather along the route…
         </p>
       )}
@@ -54,7 +52,7 @@ export default function WeatherFields({ hasRoute, weather, override, problem, on
         </p>
       )}
 
-      <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-foreground">
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 self-start text-sm font-medium text-foreground">
         <input
           type="checkbox"
           checked={override}
@@ -65,7 +63,7 @@ export default function WeatherFields({ hasRoute, weather, override, problem, on
       </label>
       {override && (
         <>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-7 sm:grid-cols-2">
             {INPUTS.map(({ key, label, min }) => (
               <Field key={key} label={label}>
                 {(id) => (

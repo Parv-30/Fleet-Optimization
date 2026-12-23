@@ -9,12 +9,11 @@ import Button from '../components/ui/Button';
 import { buttonClass } from '../components/ui/buttonClass';
 import PageHeader from '../components/ui/PageHeader';
 import Panel from '../components/ui/Panel';
+import { pageClass } from '../components/ui/pageClass';
 import { EmptyState } from '../components/ui/states';
 import { groupVoyages } from '../lib/reasoning';
 import { getRun } from '../lib/runs';
 import type { OptimizationCandidate, OptimizationRequest } from '../types';
-
-const PAGE = 'mx-auto flex max-w-[1100px] flex-col gap-4 px-4 py-6 sm:px-6 print:max-w-none print:p-0';
 
 interface LocationState {
   request: OptimizationRequest | null;
@@ -54,7 +53,7 @@ export default function Report() {
 
   if (candidates.length === 0) {
     return (
-      <div className={PAGE}>
+      <div className={pageClass}>
         <PageHeader title="Voyage report" />
         <EmptyState
           title={id && !run ? 'This run is no longer saved' : run ? 'This run returned no options' : 'No report to show'}
@@ -76,11 +75,11 @@ export default function Report() {
   }
 
   return (
-    <div className={PAGE}>
+    <div className={pageClass}>
       <PageHeader
         title="Voyage report"
         description={[
-          'Q-Fleet AI',
+          'Q-Fleet',
           voyages.length === 1 ? voyages[0].label : `${voyages.length} voyages`,
           run && `run ${dateText(run.createdAt)}`,
           `generated ${dateText(generatedAt)}`,
@@ -88,7 +87,7 @@ export default function Report() {
           .filter(Boolean)
           .join(' · ')}
         actions={
-          <div className="print-hide flex flex-wrap gap-2">
+          <div className="print-hide flex flex-wrap gap-3">
             <Link to={run ? `/results?run=${run.id}` : '/results'} className={buttonClass('secondary')}>
               <ArrowLeft size={16} aria-hidden="true" />
               Results
@@ -106,7 +105,7 @@ export default function Report() {
           {runVoyages - voyages.length === 1 ? '' : 's'} not included here.{' '}
           <Link
             to={`/report?run=${encodeURIComponent(run.id)}`}
-            className="print-hide font-semibold text-accent underline"
+            className="print-hide font-semibold text-foreground underline underline-offset-4"
           >
             Report on all {runVoyages}
           </Link>
@@ -126,15 +125,16 @@ export default function Report() {
       <Constraints request={request} />
 
       <Panel title="How the options were found" className="report-section">
-        <div className="space-y-2 text-sm text-foreground">
+        <div className="space-y-3 text-sm text-foreground">
           <p>
-            A quantum-inspired particle swarm (QPSO) tries combinations of vessel, route, speed and fuel. Models
+            A quantum-inspired particle swarm (QPSO) searches combinations of vessel, route, speed and fuel. Models
             estimate fuel use, cost, voyage time and lifecycle emissions for each one.
           </p>
           <p>
-            A second step (NSGA-II) drops any option that another one equals or beats on every goal and beats on at
-            least one. The recommendation is chosen from those left. All figures are estimates, not guarantees.
+            NSGA-II then drops any option that another one equals or beats on every goal and beats on at least one. The
+            recommendation is chosen from those left.
           </p>
+          <p>Figures are estimates from models trained on synthetic data, not guarantees.</p>
         </div>
       </Panel>
 

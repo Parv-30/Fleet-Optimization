@@ -1,4 +1,3 @@
-import { History as HistoryIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import DeleteDialog from '../components/history/DeleteDialog';
@@ -6,6 +5,7 @@ import RunItem from '../components/history/RunItem';
 import { buttonClass } from '../components/ui/buttonClass';
 import PageHeader from '../components/ui/PageHeader';
 import Panel from '../components/ui/Panel';
+import { pageClass } from '../components/ui/pageClass';
 import { EmptyState } from '../components/ui/states';
 import { deleteRun, listRuns, MAX_RUNS, type Run } from '../lib/runs';
 
@@ -37,7 +37,7 @@ export default function History() {
   };
 
   return (
-    <div ref={root} className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-6 sm:px-6">
+    <div ref={root} className={pageClass}>
       {/* Always present, so that its changes are announced. */}
       <p role="status" className="sr-only">
         {announcement}
@@ -46,7 +46,6 @@ export default function History() {
       {runs.length === 0 ? (
         <EmptyState
           title="No saved runs"
-          icon={<HistoryIcon size={28} aria-hidden="true" />}
           action={
             <Link to="/plan" className={buttonClass()}>
               Plan a voyage

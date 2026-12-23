@@ -1,6 +1,6 @@
-# Q-Fleet AI
+# Q-Fleet
 
-Q-Fleet AI is a decision-support platform for green fleet optimization in
+Q-Fleet is a decision-support platform for green fleet optimization in
 maritime shipping: it predicts a vessel's fuel consumption, operating cost,
 and voyage time with an ensemble ML model, converts that into lifecycle GHG
 emissions, then searches the space of fleet configurations (vessel, route,

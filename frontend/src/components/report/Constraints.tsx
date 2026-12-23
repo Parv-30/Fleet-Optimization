@@ -43,7 +43,7 @@ export default function Constraints({ request }: { request: OptimizationRequest 
 
   return (
     <Panel title="Constraints used for this run" className="report-section">
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-5 text-sm sm:grid-cols-3">
         {rows(request).map(([label, value]) => (
           <div key={label} className="min-w-0">
             <dt className="text-xs text-muted-foreground">{label}</dt>
@@ -51,7 +51,7 @@ export default function Constraints({ request }: { request: OptimizationRequest 
           </div>
         ))}
       </dl>
-      {settings.length > 0 && <p className="mt-3 text-xs text-muted-foreground">Search settings: {settings.join(', ')}.</p>}
+      {settings.length > 0 && <p className="mt-6 text-xs text-muted-foreground">Search settings: {settings.join(', ')}.</p>}
     </Panel>
   );
 }

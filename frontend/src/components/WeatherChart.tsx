@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { Wind, Waves, Thermometer } from 'lucide-react';
 import {
   CartesianGrid,
   Line,
@@ -12,37 +11,23 @@ import {
 import type { WeatherSample } from '../types';
 import SegmentedControl from './ui/SegmentedControl';
 
-// Recharts sets SVG stroke/fill as literal attributes, so (per ParetoChart's
-// precedent in this codebase) they don't pick up the `.dark` class's CSS
-// custom-property swap the way border/text classes do -- pick the palette
-// explicitly from the current theme rather than relying on `var(--color-*)`
-// alone for the parts that must react correctly to theme changes at runtime.
-const THEME = {
-  light: {
-    line: '#1E40AF', // matches FUEL_COLORS.diesel -- primary brand blue
-    dot: '#1E40AF',
-    grid: '#E2E8F0',
-    axis: '#64748B',
-  },
-  dark: {
-    line: '#60A5FA', // matches FUEL_COLORS_DARK.diesel
-    dot: '#60A5FA',
-    grid: '#334155',
-    axis: '#94A3B8',
-  },
+// CSS variables, so the chart follows the theme.
+const PALETTE = {
+  line: 'var(--color-foreground)',
+  grid: 'var(--color-border)',
+  axis: 'var(--color-muted-foreground)',
 };
 
 type Metric = 'wind_speed' | 'wave_height' | 'temperature';
 
-const METRIC_META: Record<Metric, { label: string; unit: string; icon: React.ReactNode }> = {
-  wind_speed: { label: 'Wind speed', unit: 'm/s', icon: <Wind size={15} aria-hidden="true" /> },
-  wave_height: { label: 'Wave height', unit: 'm', icon: <Waves size={15} aria-hidden="true" /> },
-  temperature: { label: 'Temperature', unit: '°C', icon: <Thermometer size={15} aria-hidden="true" /> },
+const METRIC_META: Record<Metric, { label: string; unit: string }> = {
+  wind_speed: { label: 'Wind speed', unit: 'm/s' },
+  wave_height: { label: 'Wave height', unit: 'm' },
+  temperature: { label: 'Temperature', unit: '°C' },
 };
 
 interface WeatherChartProps {
   samples: WeatherSample[];
-  isDark?: boolean;
 }
 
 interface ChartRow {
@@ -86,10 +71,6 @@ interface TooltipPayloadItem {
   payload: ChartRow;
 }
 
-// Mirrors ParetoChart.tsx's CustomTooltip visual conventions exactly
-// (rounded-lg border border-border bg-card p-3 text-xs shadow-lg, a bold
-// headline row, a muted secondary line, values right where relevant) so
-// the two charts' hover interactions feel like the same system.
 function ChartTooltip({
   active,
   payload,
@@ -103,7 +84,7 @@ function ChartTooltip({
   const row = payload[0]?.payload;
   if (!row) return null;
   return (
-    <div className="max-w-xs rounded-lg border border-border bg-card p-3 text-xs shadow-lg">
+    <div className="max-w-xs border border-foreground bg-card p-3 text-xs">
       <p className="mb-1 font-semibold text-foreground">{row.waypoint}</p>
       <dl className="grid grid-cols-2 gap-x-3 gap-y-1 font-data">
         <div className="contents">
@@ -113,15 +94,14 @@ function ChartTooltip({
           </dd>
         </div>
       </dl>
-      {row.errored && <p className="mt-1.5 text-muted-foreground">Fallback value — waypoint unreachable.</p>}
+      {row.errored && <p className="mt-1.5 text-muted-foreground">Fallback value: waypoint unreachable.</p>}
     </div>
   );
 }
 
-export default function WeatherChart({ samples, isDark = false }: WeatherChartProps) {
+export default function WeatherChart({ samples }: WeatherChartProps) {
   const [day, setDay] = useState(0); // 0 = Day 1 ("Now"), 1..4 = forecast[0..3] (Day 2-5)
   const [metric, setMetric] = useState<Metric>('wind_speed');
-  const palette = isDark ? THEME.dark : THEME.light;
 
   const rows = useMemo<ChartRow[]>(
     () =>
@@ -138,12 +118,13 @@ export default function WeatherChart({ samples, isDark = false }: WeatherChartPr
   );
 
   const meta = METRIC_META[metric];
-  const currentDayLabel = day === 0 ? 'Now (current conditions)' : `Day ${day + 1} — ${dayLabel(samples[0], day)}`;
+  const currentDayLabel = day === 0 ? 'Now (current conditions)' : `Day ${day + 1}, ${dayLabel(samples[0], day)}`;
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="mb-6 flex flex-col gap-4">
         <SegmentedControl
+          className="[&_span]:min-w-16"
           label="Forecast day"
           value={String(day)}
           onChange={(v) => setDay(Number(v))}
@@ -159,39 +140,38 @@ export default function WeatherChart({ samples, isDark = false }: WeatherChartPr
           options={(Object.keys(METRIC_META) as Metric[]).map((m) => ({
             value: m,
             label: METRIC_META[m].label,
-            icon: METRIC_META[m].icon,
           }))}
         />
       </div>
 
-      <p className="mb-2 text-sm text-muted-foreground">
-        {meta.label} at each sampled waypoint — <span className="font-semibold text-foreground">{currentDayLabel}</span>
+      <p className="mb-3 text-sm text-muted-foreground">
+        {meta.label} · <span className="font-medium text-foreground">{currentDayLabel}</span>
       </p>
 
       <div className="h-[260px] w-full sm:h-[300px]">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={rows} margin={{ top: 10, right: 20, bottom: 32, left: 10 }}>
-            <CartesianGrid stroke={palette.grid} strokeDasharray="3 3" vertical={false} />
+            <CartesianGrid stroke={PALETTE.grid} vertical={false} />
             <XAxis
               dataKey="index"
               tickFormatter={(v: number) => `${v}`}
-              tick={{ fontSize: 11, fill: palette.axis }}
-              stroke={palette.grid}
-              label={{ value: 'Waypoint (route order)', position: 'bottom', offset: 8, fontSize: 12, fill: palette.axis }}
+              tick={{ fontSize: 11, fill: PALETTE.axis }}
+              stroke={PALETTE.grid}
+              label={{ value: 'Waypoint (route order)', position: 'bottom', offset: 8, fontSize: 12, fill: PALETTE.axis }}
             />
             <YAxis
-              tick={{ fontSize: 11, fill: palette.axis }}
-              stroke={palette.grid}
+              tick={{ fontSize: 11, fill: PALETTE.axis }}
+              stroke={PALETTE.grid}
               width={44}
-              label={{ value: meta.unit, angle: -90, position: 'insideLeft', fontSize: 12, fill: palette.axis }}
+              label={{ value: meta.unit, angle: -90, position: 'insideLeft', fontSize: 12, fill: PALETTE.axis }}
             />
-            <Tooltip content={<ChartTooltip unit={meta.unit} />} cursor={{ stroke: palette.grid, strokeDasharray: '3 3' }} />
+            <Tooltip content={<ChartTooltip unit={meta.unit} />} cursor={{ stroke: PALETTE.grid, strokeDasharray: '3 3' }} />
             <Line
               type="monotone"
               dataKey="value"
-              stroke={palette.line}
-              strokeWidth={2.5}
-              dot={{ r: 3.5, fill: palette.dot, strokeWidth: 0 }}
+              stroke={PALETTE.line}
+              strokeWidth={2}
+              dot={{ r: 3.5, fill: PALETTE.line, strokeWidth: 0 }}
               activeDot={{ r: 5.5 }}
               isAnimationActive={false}
             />

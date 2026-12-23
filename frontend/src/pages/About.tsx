@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import PageHeader from '../components/ui/PageHeader';
-import Panel from '../components/ui/Panel';
+import { pageClass } from '../components/ui/pageClass';
 
 const SOURCES: [string, ReactNode][] = [
   [
@@ -39,13 +39,22 @@ const LIMITS = [
   'The search samples a limited number of options. A better one may exist outside the sample.',
 ];
 
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="grid gap-6 border-t border-foreground pt-8 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-14">
+      <h2 className="text-[32px] text-foreground">{title}</h2>
+      <div className="min-w-0 max-w-[68ch]">{children}</div>
+    </section>
+  );
+}
+
 export default function About() {
   return (
-    <div className="flex max-w-3xl flex-col gap-4 p-4 sm:p-6">
-      <PageHeader title="Method" description="How a run works, where the numbers come from, and what they leave out." />
+    <div className={pageClass}>
+      <PageHeader title="Method" description="Estimates come from a model trained on synthetic data." />
 
-      <Panel title="A run">
-        <ol className="list-decimal space-y-1 pl-5 text-sm text-foreground">
+      <Section title="A run">
+        <ol className="list-decimal space-y-4 pl-5 text-foreground">
           <li>
             A search method called QPSO (quantum-inspired, running on ordinary computers) proposes combinations of
             vessel, route, speed (8 to 24 knots) and fuel. Vessels too small for the cargo are excluded.
@@ -60,26 +69,26 @@ export default function About() {
             your delivery date.
           </li>
         </ol>
-      </Panel>
+      </Section>
 
-      <Panel title="Where the numbers come from">
-        <dl className="space-y-3 text-sm">
+      <Section title="Where the numbers come from">
+        <dl className="space-y-6">
           {SOURCES.map(([term, detail]) => (
             <div key={term}>
               <dt className="font-semibold text-foreground">{term}</dt>
-              <dd className="mt-0.5 text-muted-foreground">{detail}</dd>
+              <dd className="mt-1 text-muted-foreground">{detail}</dd>
             </div>
           ))}
         </dl>
-      </Panel>
+      </Section>
 
-      <Panel title="Limits">
-        <ul className="list-disc space-y-1 pl-5 text-sm text-foreground">
+      <Section title="Limits">
+        <ul className="list-disc space-y-3 pl-5 text-foreground">
           {LIMITS.map((limit) => (
             <li key={limit}>{limit}</li>
           ))}
         </ul>
-      </Panel>
+      </Section>
     </div>
   );
 }

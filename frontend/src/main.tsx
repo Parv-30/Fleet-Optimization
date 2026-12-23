@@ -4,6 +4,7 @@ import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom'
 import './index.css'
 import Layout from './components/Layout'
 import { buttonClass } from './components/ui/buttonClass'
+import { pageClass } from './components/ui/pageClass'
 import { EmptyState, ErrorState, LoadingState } from './components/ui/states'
 
 const PAGES = {
@@ -27,7 +28,7 @@ class LoadBoundary extends Component<{ children: ReactNode }, { error: Error | n
     // How Chrome, Firefox, Safari and Vite word a file that did not arrive.
     const download = /dynamically imported module|module script failed|preload CSS/i.test(error.message)
     return (
-      <div className="p-6">
+      <div className={pageClass}>
         <ErrorState
           title="This page could not be shown"
           message={download ? 'It did not download. Check your connection, then reload.' : 'Something went wrong on this page. Reload to try again.'}
@@ -45,7 +46,7 @@ function page(name: keyof typeof PAGES) {
     <LoadBoundary key={name}>
       <Suspense
         fallback={
-          <div className="p-6">
+          <div className={pageClass}>
             <LoadingState title="Loading page…" />
           </div>
         }
@@ -72,7 +73,7 @@ createRoot(document.getElementById('root')!).render(
           <Route
             path="*"
             element={
-              <div className="p-6">
+              <div className={pageClass}>
                 <EmptyState title="Page not found" action={<Link to="/" className={buttonClass()}>Go to the home page</Link>}>
                   There is no page at this address.
                 </EmptyState>

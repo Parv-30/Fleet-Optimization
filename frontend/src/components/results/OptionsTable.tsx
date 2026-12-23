@@ -4,6 +4,8 @@ import { OBJECTIVE_META, type OptimizationCandidate, type OptimizationRequest } 
 import { TITLE_LABELS, type Decision } from '../../lib/reasoning';
 import Button from '../ui/Button';
 import Panel from '../ui/Panel';
+import ShapeMark from '../ui/ShapeMark';
+import { TITLE_SHAPES } from './shapes';
 import {
   arrivalFor,
   formatObjective,
@@ -109,7 +111,7 @@ export default function OptionsTable({ candidates, decision, request, createdAt,
       <button
         type="button"
         onClick={() => toggle(id, descendingFirst)}
-        className="flex cursor-pointer items-center gap-1 rounded text-left font-semibold hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-h-10 cursor-pointer items-center gap-1.5 text-left font-medium hover:text-foreground"
       >
         <span>
           {label}
@@ -123,8 +125,8 @@ export default function OptionsTable({ candidates, decision, request, createdAt,
 
   return (
     <Panel
-      title={`All options (${candidates.length})`}
-      description={sort.id === 'balance' ? 'Ordered from most to least balanced.' : 'Select a column to sort.'}
+      title="All options"
+      description={`${candidates.length} options · ${sort.id === 'balance' ? 'most to least balanced' : 'sorted by column'}`}
       actions={
         sort.id !== 'balance' && (
           <Button variant="secondary" size="sm" onClick={() => toggle('balance')}>
@@ -136,13 +138,13 @@ export default function OptionsTable({ candidates, decision, request, createdAt,
     >
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-sm">
-          <thead className="text-xs text-muted-foreground">
-            <tr className="border-b border-border">
-              <th scope="col" aria-sort={ariaSort('option')} className="sticky left-0 z-10 bg-card px-3 py-2 text-left align-bottom">
+          <thead className="text-[13px] text-muted-foreground">
+            <tr className="border-b border-foreground">
+              <th scope="col" aria-sort={ariaSort('option')} className="sticky left-0 z-10 bg-card px-3 py-3 text-left align-bottom sm:pl-7">
                 {header('option', 'Option')}
               </th>
               {columns.map((col) => (
-                <th key={col.id} scope="col" aria-sort={ariaSort(col.id)} className="px-3 py-2 text-left align-bottom">
+                <th key={col.id} scope="col" aria-sort={ariaSort(col.id)} className="px-2.5 py-3 text-left align-bottom">
                   {header(col.id, col.label, col.unit, col.descendingFirst)}
                 </th>
               ))}
@@ -153,37 +155,42 @@ export default function OptionsTable({ candidates, decision, request, createdAt,
               const c = candidates[index];
               const titles = decision.picks.find((p) => p.index === index)?.titles ?? [];
               const isSelected = index === selected;
+              // The recommended row is shaded; the selected one carries a bar.
+              const shade = isSelected || index === decision.recommended ? 'bg-muted' : 'bg-card';
               return (
                 <tr
                   key={index}
                   onClick={() => onSelect(index)}
-                  className={`group cursor-pointer border-b border-border last:border-0 hover:bg-muted ${isSelected ? 'bg-muted' : ''}`}
+                  className={`group cursor-pointer border-b border-border last:border-0 hover:bg-muted ${shade}`}
                 >
                   <th
                     scope="row"
-                    className={`sticky left-0 z-10 border-l-4 px-3 py-2 text-left font-normal group-hover:bg-muted ${
-                      isSelected ? 'border-l-accent bg-muted' : 'border-l-transparent bg-card'
+                    className={`sticky left-0 z-10 border-l-4 px-2 py-4 text-left font-normal group-hover:bg-muted sm:pl-6 ${shade} ${
+                      isSelected ? 'border-l-foreground' : 'border-l-transparent'
                     }`}
                   >
-                    <button
-                      type="button"
-                      aria-pressed={isSelected}
-                      className="w-36 cursor-pointer rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-64"
-                    >
-                      <span className="block font-semibold text-foreground">
-                        {vesselName(c.vessel)} · {fuelText(c)}
+                    <button type="button" aria-pressed={isSelected} className="flex w-44 cursor-pointer gap-2 text-left lg:w-48">
+                      <span className="flex w-3.5 shrink-0 pt-1.5">
+                        {titles.length > 0 && <ShapeMark shape={TITLE_SHAPES[titles[0]]} />}
                       </span>
-                      <span className="block text-xs text-muted-foreground">{routeName(c, request)}</span>
-                      {arrivalFor(c, request, createdAt)?.onTime === false && (
-                        <span className="block text-xs font-bold text-destructive">Misses the deadline</span>
-                      )}
-                      {titles.length > 0 && (
-                        <span className="block text-xs font-bold text-accent">{titles.map((t) => TITLE_LABELS[t]).join(', ')}</span>
-                      )}
+                      <span className="min-w-0">
+                        <span className="block font-serif text-[17px] leading-snug text-foreground">
+                          {vesselName(c.vessel)} · {fuelText(c)}
+                        </span>
+                        <span className="block text-[13px] text-muted-foreground">{routeName(c, request)}</span>
+                        {arrivalFor(c, request, createdAt)?.onTime === false && (
+                          <span className="block text-[13px] font-semibold text-destructive">Misses the deadline</span>
+                        )}
+                        {titles.length > 0 && (
+                          <span className="block text-[13px] font-semibold text-foreground">
+                            {titles.map((t) => TITLE_LABELS[t]).join(', ')}
+                          </span>
+                        )}
+                      </span>
                     </button>
                   </th>
                   {columns.map((col) => (
-                    <td key={col.id} className={`px-3 py-2 text-foreground ${col.id === 'deadline' ? 'min-w-40' : 'font-data whitespace-nowrap'}`}>
+                    <td key={col.id} className={`px-2.5 py-4 text-foreground ${col.id === 'deadline' ? 'min-w-28' : 'font-data whitespace-nowrap'}`}>
                       {col.cell(c)}
                     </td>
                   ))}
@@ -194,7 +201,7 @@ export default function OptionsTable({ candidates, decision, request, createdAt,
         </table>
       </div>
       {pages > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-5 text-[13px] sm:px-8 text-muted-foreground">
           <p aria-live="polite">
             {page * PAGE_SIZE + 1}–{page * PAGE_SIZE + rows.length} of {sorted.length}
           </p>

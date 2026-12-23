@@ -3,6 +3,8 @@ import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAx
 import { OBJECTIVE_META, type ObjectiveKey, type OptimizationCandidate, type OptimizationRequest } from '../../types';
 import { TITLE_LABELS, type Decision } from '../../lib/reasoning';
 import Panel from '../ui/Panel';
+import ShapeMark from '../ui/ShapeMark';
+import { TITLE_SHAPES } from './shapes';
 import { arrivalFor, fuelText, routeName, speedText, unitOf, vesselName, withUnit } from './format';
 
 interface TradeoffChartProps {
@@ -21,7 +23,7 @@ interface Point {
 }
 
 const selectClass =
-  'cursor-pointer rounded-lg border border-border bg-background px-2 py-1.5 text-xs text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  'min-h-11 cursor-pointer border bg-background px-3 py-2 text-[13px] text-foreground';
 
 const axisNumber = (value: number) =>
   Math.abs(value) >= 10_000
@@ -56,37 +58,39 @@ export default function TradeoffChart({ candidates, decision, request, createdAt
   }
 
   const points: Point[] = candidates.map((c, index) => ({ x: c.objectives[xKey], y: c.objectives[yKey], index }));
-  // Drawn last, so the recommended and selected marks sit on top.
-  points.sort((a, b) => Number(a.index === recommended) - Number(b.index === recommended) || Number(a.index === selected) - Number(b.index === selected));
+  // Drawn last, so the titled, recommended and selected marks sit on top.
+  const rank = (i: number) =>
+    Number(decision.picks.some((p) => p.index === i)) + Number(i === recommended) + 4 * Number(i === selected);
+  points.sort((a, b) => rank(a.index) - rank(b.index));
 
   const late = candidates.map((c) => arrivalFor(c, request, createdAt)?.onTime === false);
   const mark = (props: unknown) => {
     const { cx, cy, payload } = props as { cx: number; cy: number; payload: Point };
-    const isBest = payload.index === recommended;
     const isSelected = payload.index === selected;
+    const title = decision.picks.find((p) => p.index === payload.index)?.titles[0];
+    const size = title === 'reliable' ? 18 : 14;
     return (
       <g className="cursor-pointer">
         {/* Larger invisible hit target. */}
         <circle cx={cx} cy={cy} r={12} fill="transparent" />
-        {isSelected && <circle cx={cx} cy={cy} r={11} fill="none" stroke="var(--color-foreground)" strokeWidth={2} />}
-        {isBest ? (
-          <path
-            d={`M${cx} ${cy - 8}L${cx + 8} ${cy}L${cx} ${cy + 8}L${cx - 8} ${cy}Z`}
-            fill="var(--color-accent)"
-            stroke="var(--color-card)"
-            strokeWidth={2}
-          />
+        {isSelected && (
+          <rect x={cx - 13} y={cy - 13} width={26} height={26} fill="none" stroke="var(--color-foreground)" strokeWidth={1.5} />
+        )}
+        {title ? (
+          <g transform={`translate(${cx - size / 2} ${cy - size / 2})`} color="var(--color-foreground)">
+            <ShapeMark shape={TITLE_SHAPES[title]} size={size} />
+          </g>
         ) : late[payload.index] ? (
           <path d={`M${cx - 4} ${cy - 4}l8 8M${cx + 4} ${cy - 4}l-8 8`} stroke="var(--color-destructive)" strokeWidth={2} />
         ) : (
-          <circle cx={cx} cy={cy} r={5} fill="var(--color-muted-foreground)" stroke="var(--color-card)" strokeWidth={1.5} />
+          <circle cx={cx} cy={cy} r={4.5} fill="var(--color-card)" stroke="var(--color-muted-foreground)" strokeWidth={1.5} />
         )}
       </g>
     );
   };
 
   const picker = (id: string, label: string, value: ObjectiveKey, set: (key: ObjectiveKey) => void) => (
-    <label htmlFor={id} className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+    <label htmlFor={id} className="flex items-center gap-2 text-[13px] text-muted-foreground">
       {label}
       <select id={id} value={value} onChange={(e) => set(e.target.value as ObjectiveKey)} className={selectClass}>
         {varying.map((key) => (
@@ -109,7 +113,7 @@ export default function TradeoffChart({ candidates, decision, request, createdAt
         </>
       }
     >
-      <p className="mb-1 text-xs font-medium text-muted-foreground">↑ {axisTitle(yKey)}</p>
+      <p className="mb-3 text-[13px] font-medium text-muted-foreground">↑ {axisTitle(yKey)}</p>
       <div className="h-[340px] w-full sm:h-[420px]">
         <ResponsiveContainer width="100%" height="100%">
           <ScatterChart margin={{ top: 14, right: 16, bottom: 4, left: 0 }}>
@@ -140,8 +144,8 @@ export default function TradeoffChart({ candidates, decision, request, createdAt
                 const c = candidates[point.index];
                 const titles = decision.picks.find((p) => p.index === point.index)?.titles ?? [];
                 return (
-                  <div className="max-w-[260px] rounded-lg border border-border bg-card p-3 text-xs shadow-lg">
-                    {titles.length > 0 && <p className="font-bold text-accent">{titles.map((t) => TITLE_LABELS[t]).join(', ')}</p>}
+                  <div className="max-w-[260px] border border-foreground bg-card p-3 text-xs">
+                    {titles.length > 0 && <p className="font-bold text-foreground">{titles.map((t) => TITLE_LABELS[t]).join(', ')}</p>}
                     <p className="font-semibold text-foreground">
                       {vesselName(c.vessel)} · {fuelText(c)} · {speedText(c.speed)}
                     </p>
@@ -165,22 +169,28 @@ export default function TradeoffChart({ candidates, decision, request, createdAt
           </ScatterChart>
         </ResponsiveContainer>
       </div>
-      <p className="text-right text-xs font-medium text-muted-foreground">{axisTitle(xKey)} →</p>
-      <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <li className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="h-2.5 w-2.5 rotate-45 bg-accent" />
-          Recommended
-        </li>
-        <li className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="h-3 w-3 rounded-full border-2 border-foreground" />
+      <p className="mt-2 text-right text-[13px] font-medium text-muted-foreground">{axisTitle(xKey)} →</p>
+      <ul aria-label="Legend" className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-muted-foreground">
+        {decision.picks.flatMap(({ titles }) => titles).map((title) => {
+          // A point with several titles is drawn with the first one's shape.
+          const shown = decision.picks.find((p) => p.titles.includes(title))!.titles[0];
+          return (
+            <li key={title} className="flex items-center gap-2">
+              <ShapeMark shape={TITLE_SHAPES[shown]} size={12} className="text-foreground" />
+              {TITLE_LABELS[title]}
+            </li>
+          );
+        })}
+        <li className="flex items-center gap-2">
+          <span aria-hidden="true" className="h-3.5 w-3.5 border border-foreground" />
           Selected
         </li>
-        <li className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full bg-muted-foreground" />
+        <li className="flex items-center gap-2">
+          <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border-2 border-muted-foreground" />
           Other options
         </li>
         {late.some(Boolean) && (
-          <li className="flex items-center gap-1.5">
+          <li className="flex items-center gap-2">
             <span aria-hidden="true" className="font-bold text-destructive">
               ×
             </span>

@@ -16,22 +16,22 @@ export default function Panel({ title, description, actions, padded = true, clas
   return (
     <section
       aria-labelledby={title ? titleId : undefined}
-      className={`min-w-0 rounded-xl border border-border bg-card text-card-foreground shadow-sm ${className}`}
+      className={`min-w-0 border border-border bg-card text-card-foreground ${className}`}
     >
       {(title || actions) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-foreground px-5 py-5 sm:px-8">
           <div className="min-w-0">
             {title && (
-              <h2 id={titleId} className="text-sm font-bold text-foreground">
+              <h2 id={titleId} className="text-2xl text-foreground">
                 {title}
               </h2>
             )}
-            {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+            {description && <p className="mt-1 text-[13px] text-muted-foreground">{description}</p>}
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+          {actions && <div className="flex flex-wrap items-center gap-3">{actions}</div>}
         </div>
       )}
-      <div className={padded ? 'p-4' : ''}>{children}</div>
+      <div className={padded ? 'p-5 sm:p-8' : ''}>{children}</div>
     </section>
   );
 }

@@ -1,6 +1,6 @@
-import { Loader2 } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import { buttonClass, type ButtonSize, type ButtonVariant } from './buttonClass';
+import ShapeMark from './ShapeMark';
 
 interface ButtonProps extends ComponentProps<'button'> {
   variant?: ButtonVariant;
@@ -29,7 +29,7 @@ export default function Button({
       className={`${buttonClass(variant, size)} ${className}`}
       {...rest}
     >
-      {loading ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : icon}
+      {loading ? <ShapeMark shape="half" className="animate-spin" /> : icon}
       {children}
     </button>
   );

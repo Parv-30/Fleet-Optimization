@@ -1,43 +1,14 @@
-import { Pause, Play } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Globe, { type GlobeMethods } from 'react-globe.gl';
 import type { Port, RouteOption } from '../types';
+import { buttonClass } from './ui/buttonClass';
 
-// Bundled by three-globe (react-globe.gl's rendering dependency) and
-// re-exposed on unpkg for direct <img>/texture use -- the standard way
-// react-globe.gl examples reference an earth texture without shipping their
-// own image asset. Blue Marble reads as a clean, realistic, professional
-// basemap (not cartoonish), so it's used for BOTH themes: per the task's
-// fallback guidance, when a single texture is kept constant across themes
-// the surrounding chrome (background/atmosphere/point colors) is what has
-// to carry the light/dark distinction -- done below via explicit props.
+// Textures shipped with three-globe. The canvas is shown in grayscale.
 const GLOBE_TEXTURE_URL = '//unpkg.com/three-globe/example/img/earth-blue-marble.jpg';
 const GLOBE_BUMP_URL = '//unpkg.com/three-globe/example/img/earth-topology.png';
 
-// Explicit light/dark chrome. react-globe.gl/three-globe render these as
-// literal three.js material/scene colors, not CSS -- they do not inherit
-// `.dark` class changes automatically (the same reason ParetoChart keeps two
-// explicit Recharts palettes; see types.ts's FUEL_COLORS/FUEL_COLORS_DARK).
-const THEME = {
-  light: {
-    backgroundColor: '#EFF3F8', // close to the light "muted" surface (#EEF2F6 family) in MASTER.md
-    atmosphereColor: '#38BDF8',
-    atmosphereAltitude: 0.22,
-    unselectedPoint: '#64748B', // slate-500 -- reads on the light basemap without shouting
-    originPoint: '#059669', // emerald-600 (distinct from destination + route colors)
-    destinationPoint: '#DC2626', // red-600
-    pathColor: '#0369A1', // light-mode accent, see MASTER.md
-  },
-  dark: {
-    backgroundColor: '#0B1220', // --color-background, dark mode (MASTER.md)
-    atmosphereColor: '#38BDF8', // --color-accent, dark mode
-    atmosphereAltitude: 0.28,
-    unselectedPoint: '#94A3B8', // --color-muted-foreground, dark mode
-    originPoint: '#34D399', // FUEL_COLORS_DARK.hydrogen family (green, dark-safe)
-    destinationPoint: '#F87171', // red-400, dark-safe
-    pathColor: '#38BDF8', // --color-accent, dark mode
-  },
-} as const;
+const UNSELECTED_POINT = '#a8a8a8';
+const MARK = '#ffffff';
 
 type PortRole = 'origin' | 'destination';
 
@@ -53,11 +24,10 @@ export interface PortGlobeProps {
   onSelectPort: (portName: string, role: PortRole) => void;
   /** Real route option currently shown in the form (if any) -- its `path` drives the drawn route shape. */
   selectedRoute?: RouteOption | null;
-  isDark: boolean;
   className?: string;
 }
 
-const DEFAULT_ALTITUDE = 2.2;
+const DEFAULT_ALTITUDE = 1.8;
 const FLY_TO_ALTITUDE = 1.4;
 const FLY_TO_MS = 1200;
 const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
@@ -68,7 +38,6 @@ export default function PortGlobe({
   destination,
   onSelectPort,
   selectedRoute,
-  isDark,
   className,
 }: PortGlobeProps) {
   const globeRef = useRef<GlobeMethods | undefined>(undefined);
@@ -93,8 +62,6 @@ export default function PortGlobe({
     query.addEventListener('change', onChange);
     return () => query.removeEventListener('change', onChange);
   }, []);
-
-  const theme = isDark ? THEME.dark : THEME.light;
 
   // Responsive sizing: react-globe.gl wants explicit width/height, not %.
   useEffect(() => {
@@ -141,6 +108,9 @@ export default function PortGlobe({
       })),
     [ports, origin, destination]
   );
+
+  // Names the chosen ports, so origin and destination do not rely on colour.
+  const labelsData = useMemo(() => pointsData.filter((p) => p.role), [pointsData]);
 
   // Fly the camera to a port when it becomes selected via the DROPDOWN (not
   // a globe click -- clicking a marker already puts that point front and
@@ -211,73 +181,75 @@ export default function PortGlobe({
   }, [hasRealPath, origin, destination, portsByName]);
 
   return (
-    <div ref={containerRef} className={`relative ${className ?? ''}`}>
+    <div ref={containerRef} className={`flex flex-col items-center gap-4 ${className ?? ''}`}>
+      {dims.width > 0 && (
+        <div className="cursor-grab [&_canvas]:contrast-[1.05] [&_canvas]:grayscale">
+          <Globe
+            ref={globeRef}
+            width={dims.width}
+            height={dims.height}
+            globeImageUrl={GLOBE_TEXTURE_URL}
+            bumpImageUrl={GLOBE_BUMP_URL}
+            backgroundColor="rgba(0,0,0,0)"
+            showAtmosphere={false}
+            onGlobeReady={() => {
+              setGlobeReady(true);
+              globeRef.current?.pointOfView({ lat: 20, lng: 40, altitude: DEFAULT_ALTITUDE }, 0);
+            }}
+            // Points (ports)
+            pointsData={pointsData}
+            pointLat="lat"
+            pointLng="lon"
+            pointAltitude={0.01}
+            // Slightly larger than three-globe's own default (0.25) -- these
+            // are real click targets (port selection), not decorative dots,
+            // so they need a comfortably clickable radius, not just a visible
+            // one.
+            pointRadius={(d: object) => ((d as GlobePort).role ? 0.65 : 0.42)}
+            pointColor={(d: object) => ((d as GlobePort).role ? MARK : UNSELECTED_POINT)}
+            pointLabel={(d: object) => {
+              const p = d as GlobePort;
+              const roleTag = p.role ? ` (${p.role})` : '';
+              return `${p.name}, ${p.country}${roleTag}`;
+            }}
+            pointsMerge={false}
+            onPointClick={handlePointClick}
+            // Real route polyline when available
+            pathsData={pathsData}
+            pathPoints="path"
+            pathPointLat={(p: unknown) => (p as [number, number])[0]}
+            pathPointLng={(p: unknown) => (p as [number, number])[1]}
+            pathColor={() => MARK}
+            pathStroke={1.5}
+            pathTransitionDuration={reducedMotion ? 0 : 800}
+            // Straight-arc fallback (no real path yet)
+            arcsData={arcsData}
+            arcColor={() => MARK}
+            arcStroke={1}
+            arcAltitudeAutoScale={0.3}
+            arcDashLength={0.6}
+            arcDashGap={0.3}
+            arcsTransitionDuration={reducedMotion ? 0 : 1000}
+            pointsTransitionDuration={reducedMotion ? 0 : 1000}
+            labelsData={labelsData}
+            labelLat={(d: object) => (d as GlobePort).lat + 2.5}
+            labelLng="lon"
+            labelText={(d: object) => `${(d as GlobePort).role === 'origin' ? 'From' : 'To'} ${(d as GlobePort).name}`}
+            labelSize={2}
+            labelAltitude={0.02}
+            labelIncludeDot={false}
+            labelColor={() => MARK}
+          />
+        </div>
+      )}
       {globeReady && (
         <button
           type="button"
           onClick={() => setRotating(!rotating)}
-          className="absolute right-2 top-2 z-10 flex min-h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-semibold text-foreground hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className={buttonClass('secondary', 'sm')}
         >
-          {rotating ? <Pause size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
           {rotating ? 'Pause rotation' : 'Rotate globe'}
         </button>
-      )}
-      {dims.width > 0 && (
-        <Globe
-          ref={globeRef}
-          width={dims.width}
-          height={dims.height}
-          globeImageUrl={GLOBE_TEXTURE_URL}
-          bumpImageUrl={GLOBE_BUMP_URL}
-          backgroundColor={theme.backgroundColor}
-          showAtmosphere
-          atmosphereColor={theme.atmosphereColor}
-          atmosphereAltitude={theme.atmosphereAltitude}
-          onGlobeReady={() => {
-            setGlobeReady(true);
-            globeRef.current?.pointOfView({ lat: 20, lng: 40, altitude: DEFAULT_ALTITUDE }, 0);
-          }}
-          // Points (ports)
-          pointsData={pointsData}
-          pointLat="lat"
-          pointLng="lon"
-          pointAltitude={0.01}
-          // Slightly larger than three-globe's own default (0.25) -- these
-          // are real click targets (port selection), not decorative dots,
-          // so they need a comfortably clickable radius, not just a visible
-          // one.
-          pointRadius={(d: object) => ((d as GlobePort).role ? 0.65 : 0.42)}
-          pointColor={(d: object) => {
-            const role = (d as GlobePort).role;
-            if (role === 'origin') return theme.originPoint;
-            if (role === 'destination') return theme.destinationPoint;
-            return theme.unselectedPoint;
-          }}
-          pointLabel={(d: object) => {
-            const p = d as GlobePort;
-            const roleTag = p.role ? ` (${p.role})` : '';
-            return `${p.name}, ${p.country}${roleTag}`;
-          }}
-          pointsMerge={false}
-          onPointClick={handlePointClick}
-          // Real route polyline when available
-          pathsData={pathsData}
-          pathPoints="path"
-          pathPointLat={(p: unknown) => (p as [number, number])[0]}
-          pathPointLng={(p: unknown) => (p as [number, number])[1]}
-          pathColor={() => theme.pathColor}
-          pathStroke={1.5}
-          pathTransitionDuration={reducedMotion ? 0 : 800}
-          // Straight-arc fallback (no real path yet)
-          arcsData={arcsData}
-          arcColor={() => theme.pathColor}
-          arcStroke={1}
-          arcAltitudeAutoScale={0.3}
-          arcDashLength={0.6}
-          arcDashGap={0.3}
-          arcsTransitionDuration={reducedMotion ? 0 : 1000}
-          pointsTransitionDuration={reducedMotion ? 0 : 1000}
-        />
       )}
     </div>
   );

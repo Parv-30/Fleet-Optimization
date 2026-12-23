@@ -1,4 +1,4 @@
-// Types matching the Q-Fleet AI gateway API surface.
+// Types matching the Q-Fleet gateway API surface.
 // See /api/optimize (POST), /api/ports (GET), /api/routes (GET) and /health
 // (GET) on the gateway service. Kept in lockstep with
 // services/common/schemas.py (OptimizationConstraints, OptimizationCandidate)
@@ -9,7 +9,7 @@
 // vessel plugging into the port grid instead of running its own engines for
 // auxiliary/hotel load), added to satisfy the SIH26138 problem statement's
 // explicit "...and shore power solutions" requirement. It is intentionally
-// NOT listed in FuelType/FUEL_TYPES/FUEL_LABELS/FUEL_COLORS below, because
+// NOT listed in FuelType/FUEL_TYPES/FUEL_LABELS below, because
 // every one of those is used ONLY to drive the QPSO propulsion-fuel search
 // (the Fuel card's "narrow to these fuel types" multi-select sends
 // OptimizationConstraints.allowed_fuels, and OptimizationCandidate.fuel is
@@ -272,31 +272,6 @@ export const OBJECTIVE_KEYS: ObjectiveKey[] = [
   'cargo_satisfaction',
   'fleet_utilization',
 ];
-
-// Recharts renders SVG fill/stroke as literal attribute values, not CSS --
-// they will not pick up `.dark` class changes on their own. Two explicit
-// palettes are kept so ParetoChart can select the active one from the
-// isDark flag it receives as a prop. Each set is chosen to clear 4.5:1
-// contrast against its own card background (#FFFFFF light / #111A2E dark;
-// see design-system/q-fleet-ai/MASTER.md "Dark Mode Palette" for the
-// contrast table this was checked against).
-export const FUEL_COLORS: Record<FuelType, string> = {
-  hfo: '#475569',
-  diesel: '#1E40AF',
-  lng: '#3B82F6',
-  methanol: '#D97706',
-  hydrogen: '#059669',
-  ammonia: '#7C3AED',
-};
-
-export const FUEL_COLORS_DARK: Record<FuelType, string> = {
-  hfo: '#94A3B8',
-  diesel: '#60A5FA',
-  lng: '#38BDF8',
-  methanol: '#FBBF24',
-  hydrogen: '#34D399',
-  ammonia: '#A78BFA',
-};
 
 // --- /api/benchmark (mirrors optimization-service's app/benchmark.py /
 // app/main.py's BenchmarkRequest/BenchmarkResponse Pydantic models) --------
