@@ -1,17 +1,47 @@
-import { ChevronRight, History as HistoryIcon } from 'lucide-react';
-import { useState } from 'react';
+import { History as HistoryIcon } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import DeleteDialog from '../components/history/DeleteDialog';
+import RunItem from '../components/history/RunItem';
 import { buttonClass } from '../components/ui/buttonClass';
 import PageHeader from '../components/ui/PageHeader';
 import Panel from '../components/ui/Panel';
 import { EmptyState } from '../components/ui/states';
-import { listRuns, MAX_RUNS } from '../lib/runs';
+import { deleteRun, listRuns, MAX_RUNS, type Run } from '../lib/runs';
 
 export default function History() {
-  const [runs] = useState(listRuns);
+  const [runs, setRuns] = useState(listRuns);
+  const [doomed, setDoomed] = useState<{ run: Run; voyage: string }>();
+
+  const [announcement, setAnnouncement] = useState('');
+  const root = useRef<HTMLDivElement>(null);
+  // Position of the deleted run, until focus has moved off its removed button.
+  const deletedAt = useRef<number | null>(null);
+
+  useEffect(() => {
+    const index = deletedAt.current;
+    if (index === null) return;
+    deletedAt.current = null;
+    // The run that took its place, else the one before, else "Plan a voyage".
+    const rows = root.current?.querySelectorAll('li');
+    const target = rows?.length ? rows[Math.min(index, rows.length - 1)] : root.current;
+    target?.querySelector('a')?.focus();
+  }, [runs]);
+
+  const confirmDelete = (id: string, voyage: string) => {
+    deletedAt.current = runs.findIndex((run) => run.id === id);
+    setAnnouncement(`Deleted the run ${voyage}.`);
+    deleteRun(id);
+    setRuns(listRuns());
+    setDoomed(undefined);
+  };
 
   return (
-    <div className="flex flex-col gap-4 p-4 sm:p-6">
+    <div ref={root} className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-6 sm:px-6">
+      {/* Always present, so that its changes are announced. */}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
       <PageHeader title="History" description={`The last ${MAX_RUNS} runs, saved in this browser.`} />
       {runs.length === 0 ? (
         <EmptyState
@@ -28,32 +58,19 @@ export default function History() {
       ) : (
         <Panel padded={false}>
           <ul className="divide-y divide-border">
-            {runs.map((run) => {
-              const { origin, destination, cargo_tonnes } = run.request.constraints ?? {};
-              const count = run.candidates.length;
-              return (
-                <li key={run.id}>
-                  <Link
-                    to={`/results?run=${run.id}`}
-                    className="flex items-center justify-between gap-3 px-4 py-3 transition-colors duration-200 hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  >
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold text-foreground">
-                        {origin && destination ? `${origin} to ${destination}` : 'Open route'}
-                      </span>
-                      <span className="block text-xs text-muted-foreground">
-                        {new Date(run.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
-                        {cargo_tonnes != null && ` · ${cargo_tonnes.toLocaleString()} t cargo`}
-                        {` · ${count} option${count === 1 ? '' : 's'}`}
-                      </span>
-                    </span>
-                    <ChevronRight size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
-                  </Link>
-                </li>
-              );
-            })}
+            {runs.map((run) => (
+              <RunItem key={run.id} run={run} onDelete={(r, voyage) => setDoomed({ run: r, voyage })} />
+            ))}
           </ul>
         </Panel>
+      )}
+      {doomed && (
+        <DeleteDialog
+          voyage={doomed.voyage}
+          createdAt={doomed.run.createdAt}
+          onConfirm={() => confirmDelete(doomed.run.id, doomed.voyage)}
+          onCancel={() => setDoomed(undefined)}
+        />
       )}
     </div>
   );
