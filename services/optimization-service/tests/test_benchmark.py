@@ -14,8 +14,12 @@ Three groups, per the task's own requirements:
 from __future__ import annotations
 
 import math
+import random
+from itertools import combinations
 
 import pytest
+
+from app import benchmark
 
 from app.benchmark import (
     DEFAULT_PROBLEM_SIZES,
@@ -25,11 +29,14 @@ from app.benchmark import (
     PSO_INERTIA_WEIGHT,
     PSO_SOCIAL_COEFFICIENT,
     ProblemSize,
+    RunMetrics,
     build_synthetic_evaluate_fn,
     hypervolume,
+    nadir_reference_point,
     run_benchmark,
     run_classical_pso,
 )
+from app.nsga2 import _signed
 from app.qpso import N_DIMENSIONS, default_search_space
 from common.schemas import FuelType, ObjectiveValues
 
@@ -358,3 +365,91 @@ def test_hypervolume_larger_front_has_larger_or_equal_hypervolume():
     hv_small = hypervolume(small_front, reference_point=reference_point)
     hv_larger = hypervolume(larger_front, reference_point=reference_point)
     assert hv_larger >= hv_small
+
+
+# ---------------------------------------------------------------------------
+# 4. Shared hypervolume reference point
+# ---------------------------------------------------------------------------
+
+
+def test_run_benchmark_shares_one_reference_point_per_problem_size_and_seed(monkeypatch):
+    # Hypervolumes are only comparable when measured against the same
+    # reference point, so both Pareto algorithms must get the same one for a
+    # given (problem size, seed), and it must bound both of their fronts.
+    calls: list[tuple[list[ObjectiveValues], tuple[float, ...] | None]] = []
+
+    def spy(front, reference_point=None):
+        calls.append((front, reference_point))
+        return 0.0
+
+    monkeypatch.setattr(benchmark, "hypervolume", spy)
+    sizes = [ProblemSize(name="a", swarm_size=4, iterations=3), ProblemSize(name="b", swarm_size=6, iterations=3)]
+    run_benchmark(problem_sizes=sizes, seeds=[0, 1])
+
+    assert len(calls) == 2 * 2 * 2  # sizes x seeds x Pareto algorithms
+    assert all(reference is not None for _, reference in calls)
+
+    fronts_by_reference: dict[tuple[float, ...], list[list[ObjectiveValues]]] = {}
+    for front, reference in calls:
+        fronts_by_reference.setdefault(reference, []).append(front)
+
+    assert len(fronts_by_reference) == 4  # one per (problem size, seed)
+    for reference, fronts in fronts_by_reference.items():
+        assert len(fronts) == 2
+        for objectives in fronts[0] + fronts[1]:
+            assert all(value < bound for value, bound in zip(_signed(objectives), reference))
+
+
+# ---------------------------------------------------------------------------
+# 5. Exact hypervolume at any front size
+# ---------------------------------------------------------------------------
+
+
+def _brute_force_hypervolume(front: list[ObjectiveValues], reference: tuple[float, ...]) -> float:
+    """Inclusion-exclusion over every subset: slow, but obviously correct."""
+    points = [_signed(o) for o in front]
+    total = 0.0
+    for size in range(1, len(points) + 1):
+        for subset in combinations(points, size):
+            extents = [max(bound - max(values), 0.0) for bound, values in zip(reference, zip(*subset))]
+            total += (-1) ** (size + 1) * math.prod(extents)
+    return total
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_hypervolume_matches_brute_force_on_small_random_fronts(seed):
+    rng = random.Random(seed)
+    # Coarse integer values so that ties, duplicates and dominated points
+    # all occur.
+    front = [
+        ObjectiveValues(
+            fuel_consumption=rng.randint(0, 4),
+            operating_cost=rng.randint(0, 4),
+            lifecycle_ghg=rng.randint(0, 4),
+            reliability=rng.randint(0, 4) / 4,
+            cargo_satisfaction=rng.randint(0, 4) / 4,
+            fleet_utilization=rng.randint(0, 4) / 4,
+        )
+        for _ in range(rng.randint(1, 10))
+    ]
+    # Some points fall outside this reference on the first objective.
+    reference = (4.0, 5.0, 5.0, 0.5, 0.5, 0.5)
+
+    assert hypervolume(front, reference_point=reference) == pytest.approx(_brute_force_hypervolume(front, reference))
+
+
+def test_benchmark_hypervolume_is_exact_for_fronts_over_20_points():
+    # 30 mutually non-dominated points on a 2D staircase, so the exact value
+    # is a simple sweep. Any subsampling gives a smaller number.
+    front = [_obj(float(x), float(31 - x)) for x in range(1, 31)]
+    reference = nadir_reference_point(front)
+    area = sum(reference[1] - (31 - x) for x in range(1, 30)) + (reference[0] - 30) * (reference[1] - 1)
+    expected = area * math.prod(reference[2:])
+    run = RunMetrics(
+        convergence_curve=[], wall_clock_seconds=0.0, function_evaluations=0,
+        final_scalarized_fitness=0.0, front_objectives=front,
+    )
+
+    benchmark._fill_hypervolumes([run])
+
+    assert run.hypervolume == pytest.approx(expected, rel=1e-9, abs=0)

@@ -130,15 +130,10 @@ docstring).
   rather than the deployed XGBoost model, so this is an optimizer
   comparison against a fixed, exactly-reproducible objective landscape,
   not an end-to-end system benchmark.
-- Hypervolume's reference (nadir) point is derived from each RUN's own
-  population extremes (see `hypervolume`'s docstring) rather than a single
-  fixed reference shared across every problem size/seed -- this is a
-  standard, defensible choice for comparing algorithms WITHIN one run, but
-  it means hypervolume values are NOT directly comparable ACROSS different
-  problem sizes/seeds the way a fixed-reference hypervolume would be
-  (only the per-run relative ordering between algorithms, or the
-  mean-across-seeds-at-a-fixed-problem-size trend, is meaningful) -- see
-  `hypervolume`'s docstring for the full reasoning.
+- Hypervolume's reference (nadir) point is shared by all algorithms for one
+  problem size and seed (derived from the union of their Pareto fronts), but
+  differs between problem sizes/seeds, so hypervolume values are comparable
+  between algorithms at a given size, not across sizes.
 - Classical PSO has no literature-standard "quantum-inspired vs. classical
   on THIS exact 4D mixed discrete/continuous maritime search space"
   benchmark to check against -- w=0.729, c1=c2=1.49445 are the well-known
@@ -156,6 +151,7 @@ import math
 import random
 import time
 from dataclasses import dataclass, field
+from operator import le, sub
 from statistics import mean, pstdev
 
 from app.nsga2 import fast_non_dominated_sort, get_pareto_front
@@ -530,6 +526,25 @@ def run_classical_pso(
 # ---------------------------------------------------------------------------
 
 
+def nadir_reference_point(front: list[ObjectiveValues]) -> tuple[float, ...]:
+    """Reference point (minimize-everything sign convention) strictly worse
+    than every point in `front` on every objective: the per-objective worst
+    value plus a margin. See `hypervolume`'s docstring for the margin rules.
+    Pass the union of all fronts being compared, so they share one point.
+    """
+    from app.nsga2 import _signed
+
+    points = [_signed(o) for o in front]
+
+    def _with_margin(values: tuple[float, ...]) -> float:
+        worst, best = max(values), min(values)
+        # Fall back to the value's magnitude, then to an absolute floor, so
+        # the margin is never zero.
+        return worst + ((worst - best) * _HV_NADIR_MARGIN or abs(worst) * _HV_NADIR_MARGIN or 1e-6)
+
+    return tuple(_with_margin(values) for values in zip(*points))
+
+
 def hypervolume(front: list[ObjectiveValues], reference_point: tuple[float, ...] | None = None) -> float:
     """Dominated hypervolume of a Pareto front in the project's 6-objective
     space, relative to `reference_point` (a "nadir": a point at least as
@@ -548,26 +563,10 @@ def hypervolume(front: list[ObjectiveValues], reference_point: tuple[float, ...]
     different trade-offs), which is exactly what a Pareto front is
     supposed to deliver and a single-objective metric cannot capture.
 
-    --- Algorithm: exact hypervolume via inclusion-exclusion ------------
-    This implements EXACT hypervolume (not a Monte-Carlo approximation)
-    via the standard inclusion-exclusion decomposition over per-point
-    dominated boxes: for N points in M dimensions, the hypervolume
-    dominated by the union of N axis-aligned boxes (each box = the region
-    between one front point and the reference point) equals the
-    alternating sum, over every non-empty subset of points, of the volume
-    of that subset's intersection box, with sign (-1)^(|subset|+1). This
-    is the direct, textbook inclusion-exclusion principle applied to axis-
-    aligned boxes (each box's intersection with another is itself an
-    axis-aligned box: the componentwise max of their per-dimension "near"
-    corners to the componentwise min of their "far" corners, i.e. the
-    reference point) -- correct for any number of objectives, at the cost
-    of O(2^N) subsets, which is why this benchmark deliberately keeps
-    Pareto fronts small (see `run_benchmark`'s swarm-size choices) rather
-    than needing the more complex O(N^(M/2)) exact algorithms (e.g. the
-    Beume/Fonseca "HSO"/"WFG" family) that scale to large fronts -- those
-    are a legitimate future improvement if this benchmark's fronts grow
-    past a few dozen points, not implemented here since they are
-    considerably more involved and not needed at this benchmark's scale.
+    --- Algorithm: exact, via WFG ---------------------------------------
+    Exact (not Monte-Carlo) at any front size, using the WFG "exclusive
+    volume" recursion (While, Bradstreet & Barone, 2012, "A Fast Way of
+    Calculating Exact Hypervolumes") -- see `_union_volume`.
 
     --- Reference point choice -------------------------------------------
     When `reference_point` is not given, this function derives one from
@@ -601,9 +600,9 @@ def hypervolume(front: list[ObjectiveValues], reference_point: tuple[float, ...]
     given this project's objective formulas, but not assumed away) falls
     back once more to a tiny fixed absolute floor so the margin is never
     exactly zero regardless of input. This is a standard, defensible
-    per-run reference-point choice for COMPARING ALGORITHMS WITHIN THE
-    SAME RUN (same problem size, same seed, same synthetic evaluate_fn)
-    -- see this module's docstring's Limitations section for why this
+    reference-point choice for comparing algorithms, provided they are all
+    given the SAME point (`run_benchmark` derives one per problem size and
+    seed from the union of their fronts and passes it in) -- see this module's docstring's Limitations section for why this
     means hypervolume values are not meant to be compared ACROSS
     different problem sizes/seeds, only within one.
 
@@ -621,55 +620,55 @@ def hypervolume(front: list[ObjectiveValues], reference_point: tuple[float, ...]
     dimensions = len(points[0])
 
     if reference_point is None:
-        worst_per_dim = [max(p[d] for p in points) for d in range(dimensions)]
-        best_per_dim = [min(p[d] for p in points) for d in range(dimensions)]
+        reference_point = nadir_reference_point(front)
 
-        def _margin_for_dimension(d: int) -> float:
-            spread = worst_per_dim[d] - best_per_dim[d]
-            if spread > 0.0:
-                # Genuine spread on this dimension: pad proportionally to
-                # it, the standard case.
-                return spread * _HV_NADIR_MARGIN
-            magnitude = abs(worst_per_dim[d])
-            if magnitude > 0.0:
-                # No spread, but a nonzero coordinate value: pad
-                # proportionally to that magnitude instead, so this
-                # dimension's contribution to the box-volume product
-                # doesn't collapse toward zero just because every front
-                # member happens to share the same value here -- see
-                # docstring for the concrete case this was diagnosed
-                # against (a 2-point front sharing identical reliability/
-                # cargo_satisfaction/fleet_utilization values).
-                return magnitude * _HV_NADIR_MARGIN
-            # Every point is exactly 0.0 on this dimension too: fall back
-            # to a tiny fixed absolute floor, purely so the margin is
-            # never literally zero.
-            return 1e-6
+    # A point that is not strictly better than the reference on every
+    # objective dominates no volume.
+    inside = [p for p in points if all(v < bound for v, bound in zip(p, reference_point))]
+    return _union_volume(_non_dominated(inside), tuple(reference_point))
 
-        reference_point = tuple(worst_per_dim[d] + _margin_for_dimension(d) for d in range(dimensions))
 
-    n = len(points)
-    total = 0.0
-    # Iterate every non-empty subset via its bitmask -- O(2^N), see
-    # docstring for why this is acceptable at this benchmark's scale.
-    for mask in range(1, 1 << n):
-        subset_indices = [i for i in range(n) if mask & (1 << i)]
-        # Intersection box of this subset: componentwise max of the
-        # points' coordinates (the box "near" corner closest to the
-        # reference point on every axis), reference_point as the "far"
-        # corner shared by every box.
-        near_corner = [max(points[i][d] for i in subset_indices) for d in range(dimensions)]
-        volume = 1.0
-        for d in range(dimensions):
-            extent = reference_point[d] - near_corner[d]
-            if extent <= 0.0:
-                volume = 0.0
+def _non_dominated(points: list[tuple[float, ...]]) -> list[tuple[float, ...]]:
+    """Drop duplicate and weakly dominated points (all minimized)."""
+    kept: list[tuple[float, ...]] = []
+    # After a lexicographic sort only an earlier point can dominate a later one.
+    for point in sorted(set(points)):
+        for other in kept:
+            if all(map(le, other, point)):
                 break
-            volume *= extent
-        sign = 1.0 if len(subset_indices) % 2 == 1 else -1.0
-        total += sign * volume
+        else:
+            kept.append(point)
+    return kept
 
-    return max(total, 0.0)
+
+def _union_volume(points: list[tuple[float, ...]], reference: tuple[float, ...]) -> float:
+    """Volume of the union of the boxes spanned by each point and
+    `reference`. `points` must be non-dominated and inside the reference.
+
+    Each point adds its own box minus the part already covered by the points
+    after it. Taking points worst-first on the last objective means every
+    later point, clipped to the current one, has the current one's last
+    coordinate, so that overlap is a problem with one objective fewer.
+    """
+    if len(reference) == 2:
+        area, ceiling = 0.0, reference[1]
+        for x, y in sorted(points):
+            if y < ceiling:
+                area += (reference[0] - x) * (ceiling - y)
+                ceiling = y
+        return area
+
+    ordered = sorted(points, key=lambda p: p[-1], reverse=True)
+    lower_reference = reference[:-1]
+    total = 0.0
+    for i, point in enumerate(ordered):
+        head = point[:-1]
+        overlap = [tuple(map(max, head, other[:-1])) for other in ordered[i + 1 :]]
+        exclusive = math.prod(map(sub, lower_reference, head))
+        if overlap:
+            exclusive -= _union_volume(_non_dominated(overlap), lower_reference)
+        total += (reference[-1] - point[-1]) * exclusive
+    return total
 
 
 # Reference-point padding margin, as a fraction of each objective's own
@@ -679,44 +678,6 @@ def hypervolume(front: list[ObjectiveValues], reference_point: tuple[float, ...]
 # inflating the measured hypervolume by padding the reference point far
 # past the front's own worst values.
 _HV_NADIR_MARGIN = 0.05
-
-# Exact hypervolume via inclusion-exclusion is O(2^N) in front size --
-# comfortably fast for the small fronts (tens of points) this benchmark's
-# problem sizes produce, but would become impractical for a front in the
-# hundreds. Enforced here as an explicit, documented cap rather than
-# silently hanging on a pathological input.
-MAX_HYPERVOLUME_FRONT_SIZE = 20
-
-
-def hypervolume_capped(front: list[ObjectiveValues], reference_point: tuple[float, ...] | None = None) -> float:
-    """`hypervolume`, but silently subsamples `front` down to
-    `MAX_HYPERVOLUME_FRONT_SIZE` (by crowding distance -- see
-    app.nsga2.crowding_distance -- so the retained subset is the most
-    diverse/representative slice of the front, not an arbitrary prefix)
-    before computing exact hypervolume, when the front is larger than that
-    cap. Used by `run_benchmark` so a larger-than-expected Pareto front
-    (e.g. from the "large" problem size) can never make the benchmark
-    endpoint hang -- see MAX_HYPERVOLUME_FRONT_SIZE's comment.
-    """
-    if len(front) <= MAX_HYPERVOLUME_FRONT_SIZE:
-        return hypervolume(front, reference_point)
-
-    # Reuse NSGA-II's own crowding distance to pick the most diverse
-    # subset, via throwaway OptimizationCandidate wrappers (crowding_distance
-    # operates on OptimizationCandidate, not a bare ObjectiveValues list) --
-    # vessel/route/speed/fuel are irrelevant for this purpose so placeholder
-    # values are used; only `.objectives` is read by crowding_distance.
-    from app.nsga2 import crowding_distance
-    from common.schemas import FuelType
-
-    wrapped = [
-        OptimizationCandidate(vessel="x", route="x", speed=0.0, fuel=FuelType.HFO, objectives=o) for o in front
-    ]
-    distances = crowding_distance(wrapped)
-    ranked = sorted(wrapped, key=lambda c: distances[id(c)], reverse=True)
-    subsample = [c.objectives for c in ranked[:MAX_HYPERVOLUME_FRONT_SIZE]]
-    return hypervolume(subsample, reference_point)
-
 
 # ---------------------------------------------------------------------------
 # Benchmark harness
@@ -757,9 +718,8 @@ class ProblemSize:
 #           app/main.py OptimizeRequest defaults (swarm_size=20,
 #           iterations=30), so "medium" reflects real demo-scale usage
 #   large:  40 * 60 = 2400 evaluations -- 4x medium's evaluation count,
-#           enough to show a clear scalability trend without the O(2^N)
-#           hypervolume cap (MAX_HYPERVOLUME_FRONT_SIZE) or wall-clock
-#           time becoming impractical for a demo-facing endpoint (see
+#           enough to show a clear scalability trend without wall-clock time
+#           becoming impractical for a demo-facing endpoint (see
 #           app/main.py's POST /benchmark docstring for the "thorough"
 #           opt-in vs. fast-default tradeoff this drives).
 DEFAULT_PROBLEM_SIZES: list[ProblemSize] = [
@@ -780,6 +740,8 @@ class RunMetrics:
     # Populated only for Pareto-front-producing algorithms (QPSO+NSGA-II,
     # PSO+NSGA-II); None for PSO+scalarization, which has no front.
     pareto_front_size: int | None = None
+    front_objectives: list[ObjectiveValues] | None = None
+    # Filled in by run_benchmark, which owns the shared reference point.
     hypervolume: float | None = None
     # Populated only for PSO+scalarization: the single best solution's
     # full 6-objective vector, for reference against what a genuine
@@ -835,7 +797,7 @@ def _benchmark_qpso_nsga2(problem_size: ProblemSize, seed: int, search_space: Se
         function_evaluations=problem_size.swarm_size * problem_size.iterations,
         final_scalarized_fitness=curve[-1],
         pareto_front_size=len(pareto_front),
-        hypervolume=hypervolume_capped(front_objectives),
+        front_objectives=front_objectives,
     )
 
 
@@ -862,7 +824,7 @@ def _benchmark_pso_nsga2(problem_size: ProblemSize, seed: int, search_space: Sea
         function_evaluations=problem_size.swarm_size * problem_size.iterations,
         final_scalarized_fitness=curve[-1],
         pareto_front_size=len(pareto_front),
-        hypervolume=hypervolume_capped(front_objectives),
+        front_objectives=front_objectives,
     )
 
 
@@ -909,6 +871,15 @@ _ALGORITHMS = {
     "pso_nsga2": _benchmark_pso_nsga2,
     "pso_scalarization": _benchmark_pso_scalarization,
 }
+
+
+def _fill_hypervolumes(runs: list[RunMetrics]) -> None:
+    """Measure every front among `runs` (all algorithms for one problem size
+    and seed) against one reference point derived from all of them."""
+    front_runs = [r for r in runs if r.front_objectives is not None]
+    reference_point = nadir_reference_point([o for r in front_runs for o in r.front_objectives])
+    for run in front_runs:
+        run.hypervolume = hypervolume(run.front_objectives, reference_point)
 
 
 def _mean_std(values: list[float]) -> tuple[float, float]:
@@ -998,11 +969,14 @@ def run_benchmark(
     results: list[AlgorithmProblemSizeResult] = []
 
     for problem_size in problem_sizes:
-        for algorithm_name, run_fn in _ALGORITHMS.items():
-            per_seed_runs: list[RunMetrics] = [
-                run_fn(problem_size, seed, search_space, evaluate_fn) for seed in seeds
-            ]
+        runs_by_algorithm: dict[str, list[RunMetrics]] = {
+            name: [run_fn(problem_size, seed, search_space, evaluate_fn) for seed in seeds]
+            for name, run_fn in _ALGORITHMS.items()
+        }
+        for runs_for_one_seed in zip(*runs_by_algorithm.values()):
+            _fill_hypervolumes(list(runs_for_one_seed))
 
+        for algorithm_name, per_seed_runs in runs_by_algorithm.items():
             fitness_mean, fitness_std = _mean_std([r.final_scalarized_fitness for r in per_seed_runs])
             time_mean, time_std = _mean_std([r.wall_clock_seconds for r in per_seed_runs])
 

@@ -10,8 +10,10 @@ production 5000-record default).
 
 from __future__ import annotations
 
-from benchmark import run_benchmark
+import pytest
 
+from benchmark import DEFAULT_BENCHMARK_RECORD_COUNT, run_benchmark
+from train import train_and_save
 
 _SMALL_COUNT = 150
 _SMALL_SEED = 7
@@ -57,29 +59,12 @@ def test_run_benchmark_is_reproducible_given_same_seed():
             assert a["mae"] == b["mae"]
 
 
-# Record count used ONLY for the XGBoost-vs-linear-regression DIRECTION
-# check below -- deliberately larger than `_SMALL_COUNT` (used by every
-# other test in this file for speed). This was NOT an arbitrary choice:
-# investigating a genuine test failure at _SMALL_COUNT=150 (per this
-# task's explicit instruction to treat an unexpected result as a real bug
-# to investigate, not paper over) found that XGB_PARAMS'
-# n_estimators=200/max_depth=6 (train.py's own, unchanged, "reasonable
-# un-tuned defaults") overfits badly on only 120 training rows (150 * 0.8
-# train split), actually scoring WORSE than linear regression at that
-# sample size (measured: xgboost r2=0.049 vs. linear_regression r2=0.594
-# at count=150, seed=7) -- a real, reproducible small-sample effect, not a
-# flaky test. Sweeping count in {150, 300, 500, 1000, 2000} with the same
-# seed showed XGBoost consistently and clearly ahead from count=300 up
-# (e.g. count=500: xgboost r2=0.770 vs. linear_regression r2=0.649;
-# count=2000: xgboost r2=0.873 vs. linear_regression r2=0.627) -- i.e. the
-# project's own "XGBoost beats plain regression because of the cubic
-# speed/physics relationship" claim (README.md's ML model choice section)
-# is genuinely true, but only once XGBoost has enough training rows to
-# avoid overfitting its 200-tree ensemble. 500 is used here: large enough
-# to clear that small-sample regime with margin (300 was the first count
-# where XGBoost won in the sweep above; 500 adds headroom) while still
-# running fast as part of the normal test suite.
-_ACCURACY_CHECK_COUNT = 500
+# Record count used ONLY for the XGBoost-vs-linear-regression direction check
+# below, larger than `_SMALL_COUNT` (which the other tests use for speed). On a
+# few hundred rows the targets, spanning 150-28,000 km routes, are too thinly
+# covered for the comparison to mean anything. The script's own default count
+# is the size whose comparison it actually reports, so that is what is checked.
+_ACCURACY_CHECK_COUNT = DEFAULT_BENCHMARK_RECORD_COUNT
 
 
 def test_xgboost_outperforms_linear_regression_on_fuel_consumption():
@@ -103,6 +88,17 @@ def test_xgboost_outperforms_linear_regression_on_fuel_consumption():
     fuel_metrics = results["targets"]["fuel_consumption"]
     assert fuel_metrics["xgboost"]["r2"] > fuel_metrics["linear_regression"]["r2"]
     assert fuel_metrics["xgboost"]["mae"] < fuel_metrics["linear_regression"]["mae"]
+
+
+def test_benchmark_xgboost_is_the_production_model(tmp_path):
+    """Same rows, same parameters, same target transforms as train.py, so
+    the scores must match what train_and_save reports."""
+    production = train_and_save(count=_SMALL_COUNT, seed=_SMALL_SEED, output_dir=tmp_path)["metrics"]
+    results = run_benchmark(count=_SMALL_COUNT, seed=_SMALL_SEED)
+    for target_name, metrics in production.items():
+        xgboost = results["targets"][target_name]["xgboost"]
+        assert xgboost["r2"] == pytest.approx(metrics["r2"])
+        assert xgboost["mae"] == pytest.approx(metrics["mae"])
 
 
 def test_run_benchmark_uses_same_split_train_py_uses():

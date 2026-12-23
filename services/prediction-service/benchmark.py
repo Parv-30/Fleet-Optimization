@@ -42,8 +42,9 @@ requires both models see the identical rows in the identical roles
 
 --- XGBoost: load the trained artifacts, or retrain fresh? ---------------
 
-This script RETRAINS a fresh XGBoost model with the SAME `XGB_PARAMS` and
-the SAME synthetic dataset/split `prepare_training_data` just produced,
+This script RETRAINS a fresh XGBoost model the way train.py does (same
+per-target `model_params()`, same log1p/expm1 handling for
+`_LOG_TRANSFORMED_TARGETS`) on the SAME synthetic dataset/split `prepare_training_data` just produced,
 rather than loading train.py's already-saved `data/models/*.json`
 artifacts. This is the more consistent choice for a benchmark script
 (vs. train.py's normal flow) for two reasons:
@@ -51,7 +52,7 @@ artifacts. This is the more consistent choice for a benchmark script
     1. The saved artifacts on disk may have been trained against a
        DIFFERENT `count`/`seed` than whatever this benchmark run asks
        for (train.py's own `if __name__ == "__main__":` block hardcodes
-       count=5000, seed=42 -- a caller of THIS script with a different
+       count=TRAINING_RECORD_COUNT, seed=42 -- a caller of THIS script with a different
        `count` for a faster/smaller benchmark run would otherwise be
        comparing a linear-regression model trained on N rows against an
        XGBoost model trained on a completely different M-row dataset,
@@ -65,7 +66,7 @@ artifacts. This is the more consistent choice for a benchmark script
        compared -- not a separately-loaded, potentially-stale artifact.
 
 This means this script's XGBoost numbers may differ slightly (typically
-negligibly, since XGB_PARAMS pins `random_state`) from whatever is
+negligibly, since model_params() pins `random_state`) from whatever is
 currently saved in data/models/ if that directory was trained against a
 different count/seed -- documented here rather than silently assumed
 identical.
@@ -116,34 +117,27 @@ for _path in (_SERVICES_DIR, _THIS_SERVICE_DIR):
     if str(_path) not in sys.path:
         sys.path.insert(0, str(_path))
 
-from train import FEATURE_COLUMNS, XGB_PARAMS, prepare_training_data  # noqa: E402 (see sys.path setup above)
+from train import (  # noqa: E402 (see sys.path setup above)
+    _LOG_TRANSFORMED_TARGETS,
+    FEATURE_COLUMNS,
+    model_params,
+    prepare_training_data,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUTPUT_PATH = _REPO_ROOT / "data" / "models" / "benchmark_results.json"
 
 # Default synthetic-dataset size for a benchmark run. Deliberately smaller
-# than train.py's production 5000-record default -- this script's purpose
+# than train.py's production TRAINING_RECORD_COUNT -- this script's purpose
 # is a same-conditions MODEL COMPARISON (does XGBoost's nonlinearity
 # advantage show up on this project's data), not producing a
 # production-quality model, so a smaller default keeps the benchmark fast
 # while still being large enough (multiple hundreds of test rows once
 # TEST_SIZE=0.2 is applied) for R^2/MAE/RMSE to be statistically
 # meaningful rather than noise-dominated. A caller wanting the exact
-# production-scale comparison can pass count=5000 explicitly.
+# production-scale comparison can pass count=TRAINING_RECORD_COUNT explicitly.
 DEFAULT_BENCHMARK_RECORD_COUNT = 2000
 DEFAULT_BENCHMARK_SEED = 42
-
-# CAVEAT, discovered while writing this benchmark's tests (see
-# tests/test_benchmark.py's `_ACCURACY_CHECK_COUNT` comment for the full
-# investigation): at a small enough `count` (e.g. 150 records, 120 after
-# the 80/20 train split), XGB_PARAMS' 200-tree ensemble genuinely
-# OVERFITS and can score WORSE than linear regression -- this is a real
-# small-sample effect, not a benchmark bug, and callers passing a small
-# `count` (e.g. for a fast smoke-test run) should expect noisier, less
-# representative results than DEFAULT_BENCHMARK_RECORD_COUNT produces. A
-# sweep at seed=7 found XGBoost consistently and clearly ahead from
-# roughly count=300 upward; DEFAULT_BENCHMARK_RECORD_COUNT=2000 sits well
-# above that threshold.
 
 
 def _rmse(y_true: np.ndarray, y_pred: np.ndarray) -> float:
@@ -200,9 +194,12 @@ def run_benchmark(count: int = DEFAULT_BENCHMARK_RECORD_COUNT, seed: int = DEFAU
     for target_name, y in targets.items():
         y_train, y_test = y[train_idx], y[test_idx]
 
-        xgb_model = XGBRegressor(**XGB_PARAMS)
-        xgb_model.fit(X_train, y_train)
+        log_space = target_name in _LOG_TRANSFORMED_TARGETS
+        xgb_model = XGBRegressor(**model_params(target_name))
+        xgb_model.fit(X_train, np.log1p(y_train) if log_space else y_train)
         xgb_predictions = xgb_model.predict(X_test)
+        if log_space:
+            xgb_predictions = np.expm1(xgb_predictions)
 
         linear_model = LinearRegression()
         linear_model.fit(X_train, y_train)
