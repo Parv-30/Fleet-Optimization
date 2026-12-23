@@ -361,6 +361,7 @@ class OptimizationCandidate(BaseModel):
     route: str
     speed: float
     fuel: FuelType
+    via: str | None = None  # RouteOption.via of the route used
 
     prediction: PredictionResponse | None = None
     emission: EmissionResponse | None = None

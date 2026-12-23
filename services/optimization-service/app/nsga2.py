@@ -26,6 +26,10 @@ NSGA-II paper's Figure 2 pseudocode directly.
 
 from __future__ import annotations
 
+from bisect import bisect_left, insort
+
+import numpy as np
+
 from common.schemas import ObjectiveValues, OptimizationCandidate
 
 # Objectives to minimize vs. maximize -- see module docstring.
@@ -103,6 +107,36 @@ def fast_non_dominated_sort(
         current_front = next_front
 
     return [[candidates[i] for i in front] for front in fronts]
+
+
+def _first_front(candidates: list[OptimizationCandidate]) -> list[OptimizationCandidate]:
+    """`fast_non_dominated_sort(candidates)[0]`, without ranking the rest.
+
+    Distinct objective points are visited in lexicographic order, so anything
+    that dominates a point comes before it, and by transitivity it is enough
+    to compare against the non-dominated points found so far: O(n * front)
+    instead of O(n^2). Candidates are returned in input order.
+    """
+    if not candidates:
+        return []
+    if any(c.objectives is None for c in candidates):
+        raise ValueError("get_pareto_front requires every candidate to have .objectives populated")
+
+    # + 0.0 turns -0.0 into 0.0, so equal points always collapse to one row.
+    signed = np.array([_signed(c.objectives) for c in candidates]) + 0.0
+    points, inverse = np.unique(signed, axis=0, return_inverse=True)
+
+    front = np.empty_like(points)
+    size = 0
+    non_dominated = np.zeros(len(points), dtype=bool)
+    for i, point in enumerate(points):
+        # Points are distinct, so "<= on every objective" means dominates.
+        if not (front[:size] <= point).all(axis=1).any():
+            front[size] = point
+            size += 1
+            non_dominated[i] = True
+
+    return [c for c, i in zip(candidates, inverse.reshape(-1)) if non_dominated[i]]
 
 
 def crowding_distance(front: list[OptimizationCandidate]) -> dict[int, float]:
@@ -203,20 +237,38 @@ def deduplicate_front(front: list[OptimizationCandidate]) -> list[OptimizationCa
         which is equally uninteresting to show twice.
 
     The first representative encountered is kept and input order is
-    preserved for survivors; this is O(n^2) in front size, which is fine
-    since Pareto fronts presented to users are small (tens of candidates,
-    not thousands).
+    preserved for survivors. Large runs produce fronts of thousands, so kept
+    configurations are held in a set and kept objectives are indexed by
+    fuel_consumption rather than compared pairwise.
     """
     kept: list[OptimizationCandidate] = []
+    kept_keys: set[tuple] = set()
+    # (fuel_consumption, position in kept), sorted: only neighbours within
+    # epsilon on this one field can be _objectives_close.
+    by_fuel: list[tuple[float, int]] = []
+    kept_without_objectives = False
 
     for candidate in front:
-        candidate_key = _dedupe_key(candidate)
-        is_duplicate = any(
-            candidate_key == _dedupe_key(existing) or _objectives_close(existing.objectives, candidate.objectives)
-            for existing in kept
-        )
-        if not is_duplicate:
-            kept.append(candidate)
+        key = _dedupe_key(candidate)
+        if key in kept_keys:
+            continue
+        objectives = candidate.objectives
+        if objectives is None:
+            if kept_without_objectives:
+                continue
+            kept_without_objectives = True
+        else:
+            fuel = objectives.fuel_consumption
+            i = bisect_left(by_fuel, (fuel - 2 * _DEDUPE_EPSILON,))
+            duplicate = False
+            while not duplicate and i < len(by_fuel) and by_fuel[i][0] <= fuel + 2 * _DEDUPE_EPSILON:
+                duplicate = _objectives_close(kept[by_fuel[i][1]].objectives, objectives)
+                i += 1
+            if duplicate:
+                continue
+            insort(by_fuel, (fuel, len(kept)))
+        kept_keys.add(key)
+        kept.append(candidate)
 
     return kept
 
@@ -233,17 +285,13 @@ def _objectives_close(a: ObjectiveValues | None, b: ObjectiveValues | None) -> b
 
 
 def get_pareto_front(candidates: list[OptimizationCandidate]) -> list[OptimizationCandidate]:
-    """Convenience function: run the full NSGA-II sort and return just
+    """Convenience function: compute only NSGA-II's
     front 0 (the Pareto-optimal set), deduplicated (see
     `deduplicate_front`) and sorted by crowding distance descending (most
     diverse/spread-out solutions first) for presentation purposes -- e.g.
     showing a demo user a handful of maximally distinct tradeoffs rather
     than a cluster of near-identical (or literally identical) ones.
     """
-    fronts = fast_non_dominated_sort(candidates)
-    if not fronts:
-        return []
-
-    front_0 = deduplicate_front(fronts[0])
+    front_0 = deduplicate_front(_first_front(candidates))
     distances = crowding_distance(front_0)
     return sorted(front_0, key=lambda c: distances[id(c)], reverse=True)

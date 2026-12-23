@@ -283,24 +283,47 @@ def _build_voyage_request(
     )
 
 
+# Holds one run's RPC responses, keyed on the exact request. Created inside
+# run_optimization and never shared, so a changed model or weather reading
+# cannot leak into a later run.
+_RunCache = dict
+
+
 def _evaluate_proposal(
     proposal: CandidateProposal,
     search_space: SearchSpace,
     constraints: OptimizationConstraints | None,
     live_weather: dict[str, float] | None = None,
     rpc_session: RpcSession | None = None,
+    prediction_cache: dict | None = None,
+    emission_cache: dict | None = None,
 ) -> tuple[ObjectiveValues, PredictionResponse, EmissionResponse]:
     """The evaluate_fn QPSO's swarm calls: decode a proposal into a full
     pipeline call (features -> prediction RPC -> emissions RPC ->
     objectives), using real constraint values where given (see
     _build_voyage_request) and feeding delivery_deadline through to
-    objectives.py's deadline-aware reliability calculation."""
+    objectives.py's deadline-aware reliability calculation.
+
+    Only the two RPC responses are cached; objectives are scored afresh for
+    every proposal, with its own departure time."""
     voyage_request = _build_voyage_request(proposal, search_space, constraints, live_weather)
     features = _feature_pipeline.transform(voyage_request)
 
     connection_params = rpc_session or _connection_params()
-    prediction = call_prediction_rpc(features, connection_params)
-    emission = call_emissions_rpc(proposal.fuel, prediction.fuel_consumption, connection_params)
+    prediction_cache = {} if prediction_cache is None else prediction_cache
+    emission_cache = {} if emission_cache is None else emission_cache
+
+    features_key = features.model_dump_json()  # the request sent over RPC
+    prediction = prediction_cache.get(features_key)
+    if prediction is None:
+        prediction = call_prediction_rpc(features, connection_params)
+        prediction_cache[features_key] = prediction
+
+    emission_key = (proposal.fuel, prediction.fuel_consumption)
+    emission = emission_cache.get(emission_key)
+    if emission is None:
+        emission = call_emissions_rpc(proposal.fuel, prediction.fuel_consumption, connection_params)
+        emission_cache[emission_key] = emission
 
     vessel = search_space.vessel_catalog[proposal.vessel_index]
     route = search_space.route_catalog[proposal.route_index]
@@ -334,6 +357,7 @@ def _proposal_to_candidate(
         route=route.route_id,
         speed=proposal.speed,
         fuel=proposal.fuel,
+        via=route.via,
         prediction=prediction,
         emission=emission,
         objectives=objectives,
@@ -377,6 +401,7 @@ def run_optimization(
     # emission here, keyed by the objectives object it produced (all of which
     # stay alive in raw_population).
     responses: dict[int, tuple[PredictionResponse, EmissionResponse]] = {}
+    prediction_cache, emission_cache = _RunCache(), _RunCache()
 
     # One broker connection for this run only: pika connections are not
     # thread-safe and /optimize requests run concurrently.
@@ -384,7 +409,13 @@ def run_optimization(
 
         def evaluate_fn(proposal: CandidateProposal) -> ObjectiveValues:
             objectives, prediction, emission = _evaluate_proposal(
-                proposal, search_space, constraints, live_weather, rpc_session
+                proposal,
+                search_space,
+                constraints,
+                live_weather,
+                rpc_session,
+                prediction_cache,
+                emission_cache,
             )
             responses[id(objectives)] = (prediction, emission)
             return objectives
